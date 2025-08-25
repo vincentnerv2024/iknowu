@@ -1,0 +1,103 @@
+# LoveU - AI-Generated Romantic Short Story Hub
+
+## Project Context
+This is a beautiful, modern website that creates AI-generated romantic short stories with the emotional depth and visual poetry of anime films like "Your Name" and "Weathering With You."
+
+## Tech Stack
+- **HTML5**: Semantic markup and structure
+- **CSS3**: Modern styling with custom properties and animations
+- **Vanilla JavaScript**: Pure, lightweight functionality
+- **Font Awesome**: Beautiful icons for enhanced UX
+- **Google Fonts**: Inter font family for modern typography
+- **Local Storage**: For saving generated stories
+- **Responsive Design**: Mobile-first approach
+
+## Code Style & Standards
+- Use semantic HTML5 elements for accessibility
+- Write clean, maintainable CSS with proper organization
+- Use modern CSS features (Grid, Flexbox, Animations)
+- Implement proper JavaScript error handling
+- Follow responsive design principles
+- Use consistent naming conventions
+
+## Architecture Guidelines
+- Keep HTML semantic and accessible
+- Organize CSS with logical grouping and comments
+- Structure JavaScript with clear function separation
+- Implement progressive enhancement
+- Use local storage for data persistence
+- Ensure cross-browser compatibility
+
+## Story Generation
+- Stories should be 300-500 words
+- Focus on emotional resonance and cinematic quality
+- Use carefully crafted templates for consistent quality
+- Implement tag-based story generation
+- Support random story generation
+- Currently simulated (ready for AI API integration)
+
+## UI/UX Principles
+- Minimalist aesthetic that lets stories shine
+- Emotional and romantic visual design
+- Smooth animations and transitions
+- Mobile-first responsive design
+- Accessible color schemes and typography
+- Beautiful story card layouts
+- Glassmorphism design elements
+
+## File Structure
+- `index.html` - Main HTML structure and content
+- `styles.css` - All CSS styling, animations, and responsive design
+- `script.js` - JavaScript functionality and interactions
+- `README.md` - Comprehensive project documentation
+- `.cursorrules` - Development guidelines and standards
+
+## Key Features to Implement
+1. Story generation with tag selection
+2. Beautiful story display and sharing
+3. Local storage for saved stories
+4. Social sharing functionality
+5. Responsive design for all devices
+6. Smooth animations and transitions
+
+## Naming Conventions
+- Use kebab-case for CSS classes
+- Use camelCase for JavaScript functions and variables
+- Use descriptive names that reflect functionality
+- Use semantic HTML element names
+
+## Performance Considerations
+- Optimize CSS animations for smooth performance
+- Minimize JavaScript bundle size
+- Use efficient DOM manipulation
+- Implement proper loading states
+- Optimize images and assets
+
+## Security
+- Validate all user inputs
+- Sanitize generated content
+- Implement proper error handling
+- Secure local storage usage
+- Validate user interactions
+
+## Testing
+- Test responsive design across devices
+- Test cross-browser compatibility
+- Test accessibility features
+- Test error handling scenarios
+- Test local storage functionality
+- Test touch interactions on mobile
+
+## Browser Support
+- Modern browsers (Chrome 90+, Firefox 88+, Safari 14+, Edge 90+)
+- Mobile devices (iOS Safari 14+, Chrome Mobile 90+)
+- Progressive enhancement approach
+- Graceful degradation for older browsers
+
+## Design System
+- Dark theme with gradient backgrounds
+- Glassmorphism UI elements
+- Pink to purple color schemes
+- Smooth animations and transitions
+- Modern typography with Inter font
+- Consistent spacing and layout
