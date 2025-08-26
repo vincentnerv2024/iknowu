@@ -5,6 +5,19 @@ export type StoryTag =
   
   // Locations & Settings (Environmental)
   | 'Train' | 'Beach' | 'City' | 'Countryside' | 'Mountain' | 'Forest' | 'Library' | 'Cafe' | 'School' | 'Hospital' | 'Airport' | 'Bridge'
+  | 'Japan' | 'Korea' | 'USA' | 'France' | 'Italy' | 'UK' | 'Germany' | 'Ukraine' | 'Spain'
+  
+  // Time Periods (Historical Context)
+  | '1970s' | '1980s' | '1990s' | '2000s' | '2010s' | '2020s'
+  
+  // Story Elements (Props & Items)
+  | 'Letters' | 'Cellphone' | 'Dog' | 'Cat' | 'Party' | 'Flowers' | 'Perfume' | 'DVD' | 'Cassette Tape' | 'Bicycle' | 'Camera' | 'Book' | 'Music Box' | 'Umbrella'
+  
+  // Protagonist Focus
+  | 'Girl Protagonist' | 'Boy Protagonist'
+  
+  // Age Groups
+  | 'High School Student' | 'University Student' | 'Young Adult' | 'Adult'
   
   // Relationship Stages (Narrative Arc)
   | 'First Love' | 'Goodbye' | 'Reunion' | 'Longing' | 'Meeting' | 'Separation' | 'Second Chance' | 'Farewell'
@@ -33,6 +46,19 @@ export const STORY_TAGS: StoryTag[] = [
   
   // Locations & Settings
   'Train', 'Beach', 'City', 'Countryside', 'Mountain', 'Forest', 'Library', 'Cafe', 'School', 'Hospital', 'Airport', 'Bridge',
+  'Japan', 'Korea', 'USA', 'France', 'Italy', 'UK', 'Germany', 'Ukraine', 'Spain',
+  
+  // Time Periods
+  '1970s', '1980s', '1990s', '2000s', '2010s', '2020s',
+  
+  // Story Elements
+  'Letters', 'Cellphone', 'Dog', 'Cat', 'Party', 'Flowers', 'Perfume', 'DVD', 'Cassette Tape', 'Bicycle', 'Camera', 'Book', 'Music Box', 'Umbrella',
+  
+  // Protagonist Focus
+  'Girl Protagonist', 'Boy Protagonist',
+  
+  // Age Groups
+  'High School Student', 'University Student', 'Young Adult', 'Adult',
   
   // Relationship Stages
   'First Love', 'Goodbye', 'Reunion', 'Longing', 'Meeting', 'Separation', 'Second Chance', 'Farewell',
@@ -60,6 +86,11 @@ export const SUPPORTED_LANGUAGES: Language[] = [
 export const TAG_CATEGORIES = {
   'Atmosphere': ['Spring', 'Summer', 'Autumn', 'Winter', 'Rain', 'Snow', 'Sunshine', 'Storm', 'Fog', 'Twilight', 'Dawn', 'Midnight'],
   'Setting': ['Train', 'Beach', 'City', 'Countryside', 'Mountain', 'Forest', 'Library', 'Cafe', 'School', 'Hospital', 'Airport', 'Bridge'],
+  'Countries': ['Japan', 'Korea', 'USA', 'France', 'Italy', 'UK', 'Germany', 'Ukraine', 'Spain'],
+  'Time Period': ['1970s', '1980s', '1990s', '2000s', '2010s', '2020s'],
+  'Story Elements': ['Letters', 'Cellphone', 'Dog', 'Cat', 'Party', 'Flowers', 'Perfume', 'DVD', 'Cassette Tape', 'Bicycle', 'Camera', 'Book', 'Music Box', 'Umbrella'],
+  'Protagonist': ['Girl Protagonist', 'Boy Protagonist'],
+  'Age': ['High School Student', 'University Student', 'Young Adult', 'Adult'],
   'Story Arc': ['First Love', 'Goodbye', 'Reunion', 'Longing', 'Meeting', 'Separation', 'Second Chance', 'Farewell'],
   'Mood': ['Bittersweet', 'Hopeful', 'Melancholic', 'Joyful', 'Tragic', 'Nostalgic', 'Peaceful', 'Intense'],
   'Ending': ['Open-Ended', 'Happy Ending', 'Tragic Ending', 'Bittersweet Ending', 'Circular', 'Unexpected'],

@@ -10,30 +10,6 @@ if (process.env.OPENAI_API_KEY && process.env.OPENAI_API_KEY !== 'your_openai_ap
   });
 }
 
-const SHOWCASE_STORIES = {
-  'Beneath the Same Sky': {
-    content: `They first met on a crowded city train, both reaching for the same overhead strap as the brakes screeched. For a second their hands touched—warm, fleeting, electric. She smiled awkwardly, he looked away, but for days afterward they both rode that same train at the same hour, pretending not to wait for one another.
-
-One summer evening, the city drowned in rain. The train stalled mid-bridge, and the two finally spoke, their voices trembling with the kind of nervousness only strangers feel when they know they'll never be strangers again. In that frozen hour, they shared stories: her dream of becoming a painter, his of leaving the city to see the stars from a mountaintop. They promised—childishly, recklessly—that when the rain ended, they'd watch the night sky together.
-
-But the rain lasted longer than anyone expected. And before it ended, her seat on the train stayed empty. A drunk driver. A siren. A name in the morning news.
-
-Years later, he stood on the mountain alone, telescope in hand. The stars glittered above, sharp and endless. And in that impossible silence, he swore he could hear her voice whisper, "Beautiful, isn't it?" The night wind carried the faint scent of rain.`,
-    tags: ['City', 'Train', 'Rain', 'Summer', 'Goodbye', 'Bittersweet', 'Longing'] as StoryTag[]
-  },
-  'The Last Message': {
-    content: `She always left him little notes—on his desk, in his jacket, sometimes slipped inside his books. "Don't forget to smile today." "You're braver than you think." "Let's go see the fireworks next summer." He never replied with notes, only with shy smiles when they met after class, or by walking her halfway home.
-
-She was the type of person who seemed too bright for the world, as if time itself couldn't hold her still.
-
-The accident came in winter. A storm, a frozen road, headlights swallowed by white. For weeks, he couldn't touch her things, couldn't face the silence where her voice should have been.
-
-Until one evening, while cleaning his desk, he found a folded scrap of paper tucked deep inside a book she had once borrowed. It read: "If one day I can't be there anymore, promise me you'll still chase the summer skies for the both of us."
-
-The next summer, standing under the bursting fireworks, the colors bleeding into the night, he finally whispered to the sky: "I kept your promise." And for a second, he swore the fireworks bloomed in her favorite shade of blue.`,
-    tags: ['Winter', 'Storm', 'City', 'First Love', 'Goodbye', 'Bittersweet', 'Hopeful'] as StoryTag[]
-  }
-};
 
 const STORY_TEMPLATES = [
   {
@@ -160,34 +136,56 @@ export async function POST(request: NextRequest): Promise<NextResponse<StoryGene
       try {
         console.log(`Using OpenAI API to enhance story with Makoto Shinkai style in ${body.language}...`);
         
-        // 🎬 ENHANCED MAKOTO SHINKAI STYLE PROMPT WITH MOOD ANALYSIS
+        // 🎬 ENHANCED ROMANTIC ANIME STYLE PROMPT WITH COMPREHENSIVE REFERENCES
         const moodAnalysis = analyzeMoodFromTags(body.tags || []);
-        const makotoShinkaiPrompt = `Write a very short, emotional love story (300–500 words) in the style of Makoto Shinkai films like Your Name, 5 Centimeters per Second, or The Garden of Words. The story should feel poetic, melancholic, and bittersweet. Focus on fleeting moments, missed connections, or love touched by fate, time, or tragedy. Make it vivid, cinematic, and capable of giving goosebumps—something that could be imagined as a scene from an anime film. Keep it realistic but deeply emotional.
+        const romanticAnimePrompt = `Write a short, deeply romantic love story (250-400 words) inspired by the most beloved anime romance films and series:
 
-IMPORTANT: Write the story in ${body.language} language. If ${body.language} is not English, maintain the same emotional depth and poetic style in that language.
+🎬 ANIME FILM INSPIRATIONS:
+Your Name, 5 Centimeters Per Second, Weathering With You, I Want to Eat Your Pancreas, Josee the Tiger and the Fish, The Girl Who Leapt Through Time, Garden of Words, Hotarubi no Mori e, A Whisker Away, Ride Your Wave, Words Bubble Up Like Soda Pop
 
-MOOD ANALYSIS: ${moodAnalysis}
+📺 ANIME SERIES INSPIRATIONS:
+Your Lie in April, Clannad, Anohana, Toradora, Orange, Plastic Memories, True Tears, White Album 2
 
-Incorporate these themes and elements: ${story.tags.join(', ')}. The story should capture the essence of these themes while maintaining the melancholic, bittersweet tone characteristic of Shinkai's work. The narrative should reflect the ${moodAnalysis.toLowerCase()} mood you've selected.`;
+🎥 CINEMATIC INSPIRATIONS:
+Call Me by Your Name, Eternal Sunshine, La La Land, Before Sunrise, About Time
+
+CRITICAL REQUIREMENTS:
+- Write in ${body.language} language (if Ukrainian: think and write in Ukrainian natively, not translated)
+- Create shorter, more intense romantic moments
+- Focus on pure emotion and connection
+- Make every word count for maximum romantic impact
+- Include visual details that could be animated beautifully
+- NO NAMES - refer to characters as "he/she/they" or "the girl/boy" only
+
+STORY TAGS TO INCORPORATE: ${story.tags.join(', ')}
+MOOD: ${moodAnalysis}
+
+Create something that gives immediate goosebumps through pure romantic beauty and emotional depth. Make it feel like the most romantic scene from your favorite anime.`;
 
         const completion = await openai.chat.completions.create({
           // 🚀 UPGRADED TO GPT-4o for better quality
           model: "gpt-4o",
           messages: [
             {
-              role: "system",
-              content: `You are a masterful storyteller who specializes in creating love stories in the exact style of Makoto Shinkai films. Your stories are poetic, melancholic, bittersweet, and deeply emotional. You focus on fleeting moments, missed connections, and love touched by fate, time, or tragedy. Each story should feel like it could be a scene from Your Name, 5 Centimeters per Second, or The Garden of Words.
+              role: "system", 
+              content: `You are a master of romantic storytelling, creating beautiful love stories inspired by the greatest anime romance films and series. Your specialty is crafting short, intensely romantic moments that give immediate goosebumps.
 
-IMPORTANT: You must write in the language specified by the user, maintaining the same emotional depth and poetic style in that language. You must also match the specific mood and narrative style requested by the user.`
+STYLE MASTERY: Blend the emotional depth of Your Name, the melancholy of 5cm Per Second, the intimacy of Garden of Words, the heartbreak of Your Lie in April, and the pure romance of Clannad.
+
+LANGUAGE MASTERY: Write in the exact language requested. For Ukrainian: think Ukrainian thoughts, use Ukrainian emotional expressions, write as a native Ukrainian would express deep romance.
+
+ROMANTIC FOCUS: Every sentence should build romantic tension, emotional connection, or visual beauty. Make readers fall in love with love itself.
+
+NAMING RULE: Never use character names. Use only "he/she/they", "the girl/boy", "the student", etc.`
             },
             {
               role: "user",
-              content: makotoShinkaiPrompt
+              content: romanticAnimePrompt
             }
           ],
-          // 🚀 OPTIMIZED FOR QUALITY
-          max_tokens: 800, // Increased for better storytelling
-          temperature: 0.8, // Balanced creativity and consistency
+          // 🚀 OPTIMIZED FOR ROMANTIC QUALITY
+          max_tokens: 600, // Shorter, more focused romantic stories
+          temperature: 0.85, // Higher creativity for unique romance
           // 🚀 ENHANCED QUALITY SETTINGS
           presence_penalty: 0.1,
           frequency_penalty: 0.1,
@@ -196,7 +194,7 @@ IMPORTANT: You must write in the language specified by the user, maintaining the
         
         if (completion.choices[0]?.message?.content) {
           story.content = completion.choices[0].message.content;
-          console.log(`Story enhanced with OpenAI API (GPT-4o) - Makoto Shinkai style in ${body.language} with ${moodAnalysis} mood`);
+          console.log(`Story enhanced with OpenAI API (GPT-4o) - Romantic Anime style in ${body.language} with ${moodAnalysis} mood`);
           
           // Log cost information
           const usage = completion.usage;
@@ -207,7 +205,7 @@ IMPORTANT: You must write in the language specified by the user, maintaining the
             const outputCost = (usage.completion_tokens / 1000) * 0.015;
             const totalCost = inputCost + outputCost;
             console.log(`Estimated cost: $${totalCost.toFixed(6)}`);
-            console.log(`Quality: Premium GPT-4o with Makoto Shinkai style in ${body.language} - ${moodAnalysis} mood`);
+            console.log(`Quality: Premium GPT-4o with Romantic Anime style in ${body.language} - ${moodAnalysis} mood`);
           }
         }
       } catch (error) {
@@ -222,7 +220,7 @@ IMPORTANT: You must write in the language specified by the user, maintaining the
     return NextResponse.json({
       success: true,
       story,
-      message: openai ? `Story generated with AI enhancement (GPT-4o - Makoto Shinkai style in ${body.language})` : 'Story generated with beautiful templates'
+      message: openai ? `Story generated with AI enhancement (GPT-4o - Romantic Anime style in ${body.language})` : 'Story generated with beautiful templates'
     });
     
   } catch (error) {
