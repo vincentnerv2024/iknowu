@@ -178,8 +178,8 @@ export default function Home() {
               Love Stories
             </h1>
             <p className="text-xl md:text-2xl text-white/80 max-w-3xl mx-auto mb-12 leading-relaxed">
-              Where AI meets the heart to craft emotionally resonant, cinematic love stories 
-              in the style of Makoto Shinkai films like "Your Name" and "5 Centimeters per Second."
+              Born from real love stories and experiences, crafted by someone who understands the depths of human emotion. 
+              Create cinematic tales that capture the beauty, pain, and hope of love in all its forms.
             </p>
             <div className="flex flex-col sm:flex-row gap-4 justify-center">
               <motion.button
@@ -300,8 +300,8 @@ The next summer, standing under the bursting fireworks, the colors bleeding into
               <span>Create Your Story</span>
             </h2>
             <p className="text-xl text-white/80 max-w-3xl mx-auto">
-              Choose your mood, themes, and language to generate a unique love story in the melancholic, 
-              bittersweet style of Makoto Shinkai films. Mix and match tags to create different emotional "flavors"!
+              Craft your perfect love story with our AI-powered system. Choose from different moods, themes, 
+              and languages to create emotionally resonant stories that capture the beauty of human connection.
             </p>
             
             {/* Mood Flavor Guide */}
@@ -462,7 +462,7 @@ The next summer, standing under the bursting fireworks, the colors bleeding into
               <span>Why LoveU?</span>
             </h2>
             <p className="text-xl text-white/80 max-w-2xl mx-auto">
-              Experience the magic of AI-powered storytelling with premium GPT-4o technology
+              Experience AI-powered storytelling professionally tailored by creators who know love like you do
             </p>
           </motion.div>
 
@@ -470,8 +470,8 @@ The next summer, standing under the bursting fireworks, the colors bleeding into
             {[
               {
                 icon: Sparkles,
-                title: 'GPT-4o Powered',
-                description: 'Premium AI technology creates emotionally resonant stories in the exact style of Makoto Shinkai films'
+                title: 'AI-Powered Excellence',
+                description: 'Advanced AI technology creates emotionally resonant stories crafted with deep understanding of human connection'
               },
               {
                 icon: Globe,
@@ -486,7 +486,7 @@ The next summer, standing under the bursting fireworks, the colors bleeding into
               {
                 icon: BookOpen,
                 title: 'Cinematic Quality',
-                description: 'Stories so vivid and emotional they could be scenes from anime films, designed to give you goosebumps'
+                description: 'Stories so vivid and emotional they feel like scenes from your favorite films, designed to give you goosebumps'
               },
               {
                 icon: Star,
@@ -529,7 +529,7 @@ The next summer, standing under the bursting fireworks, the colors bleeding into
               Ready to Create Your Love Story?
             </h2>
             <p className="text-xl text-white/80 mb-8">
-              Experience the melancholic beauty of Makoto Shinkai-style storytelling with AI in your preferred language
+              Experience beautifully crafted storytelling with AI-powered creation in your preferred language
             </p>
             <motion.button
               whileHover={{ scale: 1.05 }}

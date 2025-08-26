@@ -19,6 +19,9 @@ export type StoryTag =
   // Age Groups
   | 'High School Student' | 'University Student' | 'Young Adult' | 'Adult'
   
+  // Author/Style Inspirations
+  | 'Makoto Shinkai Style' | 'Tony Parsons Style' | 'Haruki Murakami Style' | 'John Green Style' | 'Sally Rooney Style' | 'Jojo Moyes Style' | 'Rainbow Rowell Style' | 'Cecelia Ahern Style' | 'André Aciman Style' | 'Nick Hornby Style'
+  
   // Relationship Stages (Narrative Arc)
   | 'First Love' | 'Goodbye' | 'Reunion' | 'Longing' | 'Meeting' | 'Separation' | 'Second Chance' | 'Farewell'
   
@@ -60,6 +63,9 @@ export const STORY_TAGS: StoryTag[] = [
   // Age Groups
   'High School Student', 'University Student', 'Young Adult', 'Adult',
   
+  // Author/Style Inspirations
+  'Makoto Shinkai Style', 'Tony Parsons Style', 'Haruki Murakami Style', 'John Green Style', 'Sally Rooney Style', 'Jojo Moyes Style', 'Rainbow Rowell Style', 'Cecelia Ahern Style', 'André Aciman Style', 'Nick Hornby Style',
+  
   // Relationship Stages
   'First Love', 'Goodbye', 'Reunion', 'Longing', 'Meeting', 'Separation', 'Second Chance', 'Farewell',
   
@@ -91,6 +97,7 @@ export const TAG_CATEGORIES = {
   'Story Elements': ['Letters', 'Cellphone', 'Dog', 'Cat', 'Party', 'Flowers', 'Perfume', 'DVD', 'Cassette Tape', 'Bicycle', 'Camera', 'Book', 'Music Box', 'Umbrella'],
   'Protagonist': ['Girl Protagonist', 'Boy Protagonist'],
   'Age': ['High School Student', 'University Student', 'Young Adult', 'Adult'],
+  'Writing Style': ['Makoto Shinkai Style', 'Tony Parsons Style', 'Haruki Murakami Style', 'John Green Style', 'Sally Rooney Style', 'Jojo Moyes Style', 'Rainbow Rowell Style', 'Cecelia Ahern Style', 'André Aciman Style', 'Nick Hornby Style'],
   'Story Arc': ['First Love', 'Goodbye', 'Reunion', 'Longing', 'Meeting', 'Separation', 'Second Chance', 'Farewell'],
   'Mood': ['Bittersweet', 'Hopeful', 'Melancholic', 'Joyful', 'Tragic', 'Nostalgic', 'Peaceful', 'Intense'],
   'Ending': ['Open-Ended', 'Happy Ending', 'Tragic Ending', 'Bittersweet Ending', 'Circular', 'Unexpected'],

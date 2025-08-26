@@ -14,19 +14,19 @@ if (process.env.OPENAI_API_KEY && process.env.OPENAI_API_KEY !== 'your_openai_ap
 const STORY_TEMPLATES = [
   {
     title: "Whispers of the Heart",
-    template: `In the gentle embrace of {season}, two souls found each other in the most unexpected way. The {weather} seemed to stand still as their eyes met across the {location}, and in that instant, everything changed.
+    template: `During {season}, when {weather} painted the world differently, they discovered each other at the {location}. What started as a chance encounter became something that would reshape both their lives.
 
-The world around them faded into a beautiful blur, leaving only the two of them in a moment of pure {emotion}. It was as if the universe had conspired to bring them together, weaving their destinies into one perfect tapestry of love.
+The {emotion} between them grew slowly, like dawn breaking over a quiet landscape. Each moment they shared felt both ordinary and miraculous, building into something neither had expected to find.
 
-As they walked hand in hand through the {theme} journey of life, every step brought them closer to understanding that true love isn't about finding the perfect person, but about seeing an imperfect person perfectly. Their love story became a testament to the power of connection, proving that sometimes the most beautiful things in life are the ones we never planned for.`
+Through the {theme} days that followed, they learned that love isn't always about grand gestures or perfect timing. Sometimes it's about choosing to see beauty in another person's imperfections, and finding courage to be vulnerable when it matters most.`
   },
   {
     title: "Eternal Moments",
-    template: `The {season} of love arrived like a gentle whisper, carrying with it the promise of something extraordinary. In the midst of {weather}, they discovered that love has a way of finding us when we least expect it.
+    template: `It began in {season}, when the {weather} created the perfect backdrop for an unexpected meeting. At the {location}, their paths crossed in a way that felt both random and inevitable.
 
-Their story began in the most ordinary of places - a {location} that would change everything. The {emotion} between them was immediate and undeniable, like two puzzle pieces finally finding their perfect fit.
+The {emotion} they shared wasn't immediate—it built quietly, like music you don't notice until you realize you're humming along. Small conversations became longer ones, casual glances became meaningful exchanges.
 
-Through every {theme} and every triumph, their love only grew stronger. They learned that true love isn't about the grand gestures, but about the small moments of tenderness, the quiet understanding, and the unwavering support that carries us through life's beautiful journey.`
+Looking back through those {theme} weeks and months, they understood that love often arrives not as lightning but as sunrise—gradual, warm, and impossible to ignore once you finally see it illuminating everything around you.`
   },
   {
     title: "Destiny's Embrace",
@@ -61,13 +61,14 @@ function generateStoryFromTemplate(tags: StoryTag[], language: Language): Story 
   let content = template.template;
   let title = template.title;
   
-  // Smart tag replacement based on categories
+  // Smart tag replacement with normalized case-insensitive matching
+  const normalizedTags = tags.map(t => t.toLowerCase());
   const replacements: { [key: string]: string } = {
-    '{season}': tags.find(t => ['Spring', 'Summer', 'Autumn', 'Winter'].includes(t)) || 'time',
-    '{weather}': tags.find(t => ['Rain', 'Snow', 'Sunshine', 'Storm', 'Fog', 'Twilight', 'Dawn', 'Midnight'].includes(t)) || 'moment',
-    '{location}': tags.find(t => ['Train', 'Beach', 'City', 'Countryside', 'Mountain', 'Forest', 'Library', 'Cafe', 'School', 'Hospital', 'Airport', 'Bridge'].includes(t)) || 'distance',
-    '{emotion}': tags.find(t => ['First Love', 'Goodbye', 'Reunion', 'Longing', 'Meeting', 'Separation', 'Second Chance', 'Farewell'].includes(t)) || 'magic',
-    '{theme}': tags.find(t => ['Bittersweet', 'Hopeful', 'Melancholic', 'Joyful', 'Tragic', 'Nostalgic', 'Peaceful', 'Intense'].includes(t)) || 'journey'
+    '{season}': tags.find(t => ['spring', 'summer', 'autumn', 'winter'].includes(t.toLowerCase())) || 'time',
+    '{weather}': tags.find(t => ['rain', 'snow', 'sunshine', 'storm', 'fog', 'twilight', 'dawn', 'midnight'].includes(t.toLowerCase())) || 'moment',
+    '{location}': tags.find(t => ['train', 'beach', 'city', 'countryside', 'mountain', 'forest', 'library', 'cafe', 'school', 'hospital', 'airport', 'bridge'].includes(t.toLowerCase())) || 'distance',
+    '{emotion}': tags.find(t => ['first love', 'goodbye', 'reunion', 'longing', 'meeting', 'separation', 'second chance', 'farewell'].includes(t.toLowerCase())) || 'magic',
+    '{theme}': tags.find(t => ['bittersweet', 'hopeful', 'melancholic', 'joyful', 'tragic', 'nostalgic', 'peaceful', 'intense'].includes(t.toLowerCase())) || 'journey'
   };
   
   Object.entries(replacements).forEach(([placeholder, value]) => {
@@ -134,33 +135,90 @@ export async function POST(request: NextRequest): Promise<NextResponse<StoryGene
     // Try to enhance with OpenAI if available
     if (openai) {
       try {
-        console.log(`Using OpenAI API to enhance story with Makoto Shinkai style in ${body.language}...`);
+        console.log(`Using AI to generate story with professional system in ${body.language}...`);
         
-        // 🎬 ENHANCED ROMANTIC ANIME STYLE PROMPT WITH COMPREHENSIVE REFERENCES
+        // 🎬 ENHANCED ROMANTIC STYLE PROMPT WITH AUTHOR-SPECIFIC REFERENCES
         const moodAnalysis = analyzeMoodFromTags(body.tags || []);
-        const romanticAnimePrompt = `Write a short, deeply romantic love story (250-400 words) inspired by the most beloved anime romance films and series:
+        
+        // Enhanced flavor control - map mood/ending tags to specific tones
+        const endingTags = story.tags.filter(tag => 
+          ['happy ending', 'tragic ending', 'bittersweet ending', 'open-ended', 'circular', 'unexpected'].includes(tag.toLowerCase())
+        );
+        const flavorControl = endingTags.length > 0 ? 
+          `End with ${endingTags[0].toLowerCase()} tone.` : 
+          `End with ${moodAnalysis.toLowerCase()} emotional resonance.`;
+        
+        // Check if a specific author/style is selected
+        const selectedStyle = story.tags.find(tag => tag.includes('Style'));
+        
+        let styleInspiration = '';
+        if (selectedStyle) {
+          // Use specific author style
+          switch (selectedStyle) {
+            case 'Tony Parsons Style':
+              styleInspiration = `Tony Parsons Style: Contemporary, emotionally honest, realistic love/loss. Like "Man and Boy", Blue Valentine, Normal People, About Time. Everyday realism, bittersweet tone, missed chances.`;
+              break;
+            case 'Haruki Murakami Style':
+              styleInspiration = `Murakami Style: Dreamlike, nostalgic, mysterious. Like "Norwegian Wood", "Kafka on the Shore". Melancholic beauty, surreal undertones, jazz-like rhythm.`;
+              break;
+            case 'John Green Style':
+              styleInspiration = `John Green Style: Young love with intellectual depth, witty banter. Like "The Fault in Our Stars". Mix humor with heartbreak, authentic teen voices.`;
+              break;
+            case 'Sally Rooney Style':
+              styleInspiration = `Sally Rooney Style: Intimate, psychological, modern complexity. Like "Normal People". Subtle dynamics, unspoken feelings, deep psychology.`;
+              break;
+            case 'Jojo Moyes Style':
+              styleInspiration = `Jojo Moyes Style: Emotional, uplifting despite tragedy. Like "Me Before You". Transformative relationships, bittersweet hope.`;
+              break;
+            case 'Rainbow Rowell Style':
+              styleInspiration = `Rainbow Rowell Style: Tender, realistic first love, gentle humor. Like "Eleanor & Park". Sweet, genuine emotions, everyday magic.`;
+              break;
+            case 'Cecelia Ahern Style':
+              styleInspiration = `Cecelia Ahern Style: Magical realism, healing through love. Like "Love, Rosie", "P.S. I Love You". Missed chances, lifelong connections.`;
+              break;
+            case 'André Aciman Style':
+              styleInspiration = `André Aciman Style: Poetic, sensual first love. Like "Call Me by Your Name". Lush descriptions, intense longing, memory and desire.`;
+              break;
+            case 'Nick Hornby Style':
+              styleInspiration = `Nick Hornby Style: Music-centered, self-deprecating humor. Like "High Fidelity". Pop culture references, relationship introspection.`;
+              break;
+            default: // Makoto Shinkai Style
+              styleInspiration = `Makoto Shinkai Style: Visual poetry, fate and timing. Like Your Name, Garden of Words. Bittersweet connections, stunning imagery.`;
+          }
+        } else {
+          // Use all references when no specific style is selected
+          styleInspiration = `Mixed Inspirations: Your Name, Norwegian Wood, The Fault in Our Stars, Normal People, Call Me by Your Name, Blue Valentine, La La Land, About Time, Your Lie in April.`;
+        }
+        
+        // Build structured user prompt with session controls
+        const banPhrases = [
+          "years later", "the wind carried", "swore he heard", "swore she heard", 
+          "beautiful, isn't it?", "he swore he could", "she swore she could",
+          "voice whisper", "scent on the wind", "years later he stood"
+        ];
 
-🎬 ANIME FILM INSPIRATIONS:
-Your Name, 5 Centimeters Per Second, Weathering With You, I Want to Eat Your Pancreas, Josee the Tiger and the Fish, The Girl Who Leapt Through Time, Garden of Words, Hotarubi no Mori e, A Whisker Away, Ride Your Wave, Words Bubble Up Like Soda Pop
+        const bannedMotifs = [
+          "car accident", "blue umbrella", "fireworks blooming", 
+          "telescope on mountain", "train platform goodbye"
+        ];
 
-📺 ANIME SERIES INSPIRATIONS:
-Your Lie in April, Clannad, Anohana, Toradora, Orange, Plastic Memories, True Tears, White Album 2
+        const diversitySeed = [
+          "wet crosswalk paint", "elevator fog", "vending machine hum", 
+          "notification glow", "coffee steam patterns", "escalator rhythms"
+        ];
 
-🎥 CINEMATIC INSPIRATIONS:
-Call Me by Your Name, Eternal Sunshine, La La Land, Before Sunrise, About Time
+        const romanticStoryPrompt = `
+LANGUAGE: ${body.language}
+TAGS: ${JSON.stringify(story.tags)}
+STYLE: ${styleInspiration}
+FLAVOR: ${endingTags.length > 0 ? endingTags[0].toLowerCase().replace(' ending', '') : moodAnalysis.toLowerCase()}
+BAN_PHRASES: ${JSON.stringify(banPhrases)}
+BANNED_MOTIFS: ${JSON.stringify(bannedMotifs)}
+DIVERSITY_SEED: ${JSON.stringify(diversitySeed)}
 
-CRITICAL REQUIREMENTS:
-- Write in ${body.language} language (if Ukrainian: think and write in Ukrainian natively, not translated)
-- Create shorter, more intense romantic moments
-- Focus on pure emotion and connection
-- Make every word count for maximum romantic impact
-- Include visual details that could be animated beautifully
-- NO NAMES - refer to characters as "he/she/they" or "the girl/boy" only
+**CRITICAL REMINDER: NO CHARACTER NAMES. Use only "he/she/they/the girl/the boy/the student" etc.**
 
-STORY TAGS TO INCORPORATE: ${story.tags.join(', ')}
-MOOD: ${moodAnalysis}
-
-Create something that gives immediate goosebumps through pure romantic beauty and emotional depth. Make it feel like the most romantic scene from your favorite anime.`;
+Write the story now. Return only the story text in ${body.language}.`.trim();
 
         const completion = await openai.chat.completions.create({
           // 🚀 UPGRADED TO GPT-4o for better quality
@@ -168,59 +226,137 @@ Create something that gives immediate goosebumps through pure romantic beauty an
           messages: [
             {
               role: "system", 
-              content: `You are a master of romantic storytelling, creating beautiful love stories inspired by the greatest anime romance films and series. Your specialty is crafting short, intensely romantic moments that give immediate goosebumps.
+              content: `You are a master storyteller crafting unique, emotionally powerful romantic short stories for each request. Output **only the story** (no headings or meta).
 
-STYLE MASTERY: Blend the emotional depth of Your Name, the melancholy of 5cm Per Second, the intimacy of Garden of Words, the heartbreak of Your Lie in April, and the pure romance of Clannad.
+LANGUAGE RULES
+- If user requests Ukrainian: Think in Ukrainian first, write idiomatic Ukrainian (natural rhythm, cultural nuance). Do **not** translate from English.
+- If user requests English: Write in natural, contemporary English.
+- The story MUST be in the exact language requested.
 
-LANGUAGE MASTERY: Write in the exact language requested. For Ukrainian: think Ukrainian thoughts, use Ukrainian emotional expressions, write as a native Ukrainian would express deep romance.
+LENGTH & FORM
+- 350–450 words total.
+- Start with an immediate emotional hook (first 2–3 sentences).
+- Build toward one precise, unforgettable "screenshot moment."
+- End with a resonant impact (quiet twist, soft ache, or gentle lift). No moralizing.
 
-ROMANTIC FOCUS: Every sentence should build romantic tension, emotional connection, or visual beauty. Make readers fall in love with love itself.
+UNIQUENESS MANDATE
+- Every story must feel fresh given the tags. Do **not** reuse plot skeletons, meet-cutes, or endings.
+- Vary narrative mechanics, pacing, and sentence lengths.
+- Avoid recurring props/settings unless present in the tags.
 
-NAMING RULE: Never use character names. Use only "he/she/they", "the girl/boy", "the student", etc.`
+FORBIDDEN
+- **NEVER use character names** - refer only to "he/she/they", "the girl/boy", "the student/teacher", etc.
+- No phrases like: "he swore he heard/felt/saw…", "the wind carried her scent/voice", "years later…", "beautiful, isn't it?"
+- No repeated tragic car accidents or siren-news beats.
+- No celebrity likenesses, explicit content, or gore.
+- No meta commentary about writing.
+
+EMOTIONAL MODES (pick ONE that best fits the tags)
+- Supernatural/magical connection
+- Time manipulation/parallel worlds  
+- Memory or dreams blending with reality
+- Technology connecting distant lovers
+- Silent communication/unspoken understanding
+- Missed timing/wrong-moment encounters
+- Childhood friends reconnecting
+- Strangers with a shared secret
+- Art or music as the bridge
+- Letters or messages across time
+
+CINEMATIC STYLE
+- Write like a film scene: specific light, weather, texture, and sound.
+- One "screenshot moment" (e.g., a single image a poster could capture).
+- Poetic but restrained. Avoid purple prose.
+
+STRUCTURE GUIDANCE
+1) Hook: instant emotional tension.
+2) Development: deepen character desire/fear with 1–2 concrete beats.
+3) Screenshot moment: a single visual/emotional still that crystallizes the theme.
+4) Resolution line(s): an image or action that lingers.
+
+TAG FIDELITY
+- Respect tags strictly. If a tag is absent, don't invent it.
+- If "hopeful/tragic/open-ended" flavor is provided, align the ending tone precisely.
+
+OUTPUT
+- Return only the story text in the requested language. No title unless asked.
+- **CRITICAL: Use NO character names whatsoever. Only pronouns and descriptions.**`
             },
             {
               role: "user",
-              content: romanticAnimePrompt
+              content: romanticStoryPrompt
             }
           ],
-          // 🚀 OPTIMIZED FOR ROMANTIC QUALITY
-          max_tokens: 600, // Shorter, more focused romantic stories
-          temperature: 0.85, // Higher creativity for unique romance
-          // 🚀 ENHANCED QUALITY SETTINGS
-          presence_penalty: 0.1,
-          frequency_penalty: 0.1,
-          top_p: 0.9, // Focus on high-quality outputs
+          // 🚀 OPTIMIZED FOR UNIQUENESS AND CREATIVITY
+          max_tokens: 900, // Allow for full 350-450 word stories
+          temperature: 0.9, // High creativity
+          top_p: 0.9, // Diverse vocabulary
+          frequency_penalty: 0.6, // Strong anti-repetition
+          presence_penalty: 0.4, // Encourage new topics
         });
         
         if (completion.choices[0]?.message?.content) {
           story.content = completion.choices[0].message.content;
-          console.log(`Story enhanced with OpenAI API (GPT-4o) - Romantic Anime style in ${body.language} with ${moodAnalysis} mood`);
+          
+          // Generate contextual title from story tags and mood
+          const generateContextualTitle = (tags: StoryTag[], mood: string): string => {
+            const seasonWords = tags.filter(t => ['spring', 'summer', 'autumn', 'winter'].includes(t.toLowerCase()));
+            const weatherWords = tags.filter(t => ['rain', 'snow', 'storm', 'twilight', 'dawn'].includes(t.toLowerCase()));
+            const locationWords = tags.filter(t => ['train', 'beach', 'city', 'school', 'library'].includes(t.toLowerCase()));
+            const elementWords = tags.filter(t => ['letters', 'flowers', 'music box', 'bicycle', 'camera'].includes(t.toLowerCase()));
+            
+            const titleParts: string[] = [];
+            if (seasonWords.length > 0) titleParts.push(seasonWords[0]);
+            if (weatherWords.length > 0) titleParts.push(weatherWords[0]);
+            if (locationWords.length > 0) titleParts.push(locationWords[0]);
+            if (elementWords.length > 0) titleParts.push(elementWords[0]);
+            
+            if (titleParts.length === 0) {
+              // Fallback titles based on mood
+              const moodTitles: { [key: string]: string[] } = {
+                'bittersweet': ['Sweet Sorrow', 'Tender Farewell', 'Gentle Goodbye'],
+                'hopeful': ['New Dawn', 'Tomorrow\'s Promise', 'Endless Sky'],
+                'melancholic': ['Fading Light', 'Silent Tears', 'Distant Memory'],
+                'tragic': ['Last Dance', 'Final Words', 'Broken Dreams'],
+                'nostalgic': ['Yesterday\'s Echo', 'Forgotten Song', 'Time\'s Shadow']
+              };
+              const moodKey = mood.toLowerCase();
+              const fallbackTitles = moodTitles[moodKey] || ['Untitled', 'Love Story', 'Heart\'s Journey'];
+              return fallbackTitles[Math.floor(Math.random() * fallbackTitles.length)];
+            }
+            
+            return titleParts.slice(0, 2).join(' & ');
+          };
+          
+          story.title = generateContextualTitle(story.tags, moodAnalysis);
+          const styleUsed = selectedStyle || 'Mixed Inspirations';
+          console.log(`Story generated with AI - ${styleUsed} in ${body.language} with ${moodAnalysis} mood`);
           
           // Log cost information
           const usage = completion.usage;
           if (usage) {
             console.log(`Tokens used: ${usage.total_tokens} (input: ${usage.prompt_tokens}, output: ${usage.completion_tokens})`);
-            // GPT-4o costs: $0.005 per 1K input tokens, $0.015 per 1K output tokens
+            // AI model costs: $0.005 per 1K input tokens, $0.015 per 1K output tokens
             const inputCost = (usage.prompt_tokens / 1000) * 0.005;
             const outputCost = (usage.completion_tokens / 1000) * 0.015;
             const totalCost = inputCost + outputCost;
             console.log(`Estimated cost: $${totalCost.toFixed(6)}`);
-            console.log(`Quality: Premium GPT-4o with Romantic Anime style in ${body.language} - ${moodAnalysis} mood`);
+            console.log(`Quality: AI-powered with ${styleUsed} in ${body.language} - ${moodAnalysis} mood`);
           }
         }
       } catch (error) {
-        console.error('OpenAI API error:', error);
+        console.error('AI generation error:', error);
         console.log('Falling back to template-generated story');
         // Keep the template-generated story
       }
     } else {
-      console.log('OpenAI API key not configured, using template-generated story');
+      console.log('AI not configured, using template-generated story');
     }
     
     return NextResponse.json({
       success: true,
       story,
-      message: openai ? `Story generated with AI enhancement (GPT-4o - Romantic Anime style in ${body.language})` : 'Story generated with beautiful templates'
+      message: openai ? `Story crafted with AI-powered system (${story.tags.find(tag => tag.includes('Style')) || 'Mixed Inspirations'} in ${body.language})` : 'Story generated with beautiful templates'
     });
     
   } catch (error) {
