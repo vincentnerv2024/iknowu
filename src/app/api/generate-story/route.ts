@@ -1,424 +1,716 @@
 import { NextRequest, NextResponse } from 'next/server';
 import OpenAI from 'openai';
 import { StoryGenerationRequest, StoryGenerationResponse, Story, StoryTag, Language } from '@/types';
+import { randomUUID } from 'crypto';
 
-// Initialize OpenAI client only if API key is available
+/**
+ * ===========================================================
+ * GOOSEBUMPS STORY GENERATOR (improved)
+ * - Deterministic outputs via optional `seed`
+ * - Hard tag schema + normalization
+ * - Priority-driven tag selection (no “random wrong slot”)
+ * - Beat structure forcing 1 “poster/screenshot” moment
+ * - Style presets (Makoto Shinkai, etc.) + JP romance substyles (Shōjo/Shōnen)
+ * - Crisp “no names” rule + twist controls
+ * - Robust template fallback if OpenAI is unavailable
+ * ===========================================================
+ */
+
+/* ===================== OpenAI Init ====================== */
 let openai: OpenAI | null = null;
 if (process.env.OPENAI_API_KEY && process.env.OPENAI_API_KEY !== 'your_openai_api_key_here') {
-  openai = new OpenAI({
-    apiKey: process.env.OPENAI_API_KEY,
-  });
+  openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 }
 
+/* ===================== Helpers / RNG ====================== */
+function xmur3(str: string) {
+  let h = 1779033703 ^ str.length;
+  for (let i = 0; i < str.length; i++) {
+    h = Math.imul(h ^ str.charCodeAt(i), 3432918353);
+    h = (h << 13) | (h >>> 19);
+  }
+  return function () {
+    h = Math.imul(h ^ (h >>> 16), 2246822507);
+    h = Math.imul(h ^ (h >>> 13), 3266489909);
+    return (h ^= h >>> 16) >>> 0;
+  };
+}
+function mulberry32(a: number) {
+  return function () {
+    let t = (a += 0x6D2B79F5);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function seededChoice<T>(rng: () => number, arr: T[], fallback: T): T {
+  if (!arr || arr.length === 0) return fallback;
+  return arr[Math.floor(rng() * arr.length)];
+}
 
+/* ===================== Tag Schema ====================== */
+/**
+ * We normalize tags (case-insensitive) and slot them into explicit categories.
+ * If the user passes e.g. "Tony Parsons Style", we lock the prose voice to that preset.
+ */
+const SCHEMA = {
+  season: ['spring', 'summer', 'autumn', 'fall', 'winter'],
+  weather: ['rain', 'snow', 'sunshine', 'storm', 'fog', 'twilight', 'dawn', 'midnight'],
+  location: ['train', 'beach', 'city', 'countryside', 'mountain', 'forest', 'library', 'cafe', 'school', 'hospital', 'airport', 'bridge'],
+  emotion: ['first love', 'goodbye', 'reunion', 'longing', 'meeting', 'separation', 'second chance', 'farewell'],
+  mood: ['bittersweet', 'hopeful', 'melancholic', 'joyful', 'tragic', 'nostalgic', 'peaceful', 'intense'],
+  ending: ['open-ended', 'happy ending', 'tragic ending', 'bittersweet ending', 'circular', 'unexpected'],
+  relationship: ['childhood friends', 'strangers', 'ex-lovers', 'pen pals', 'neighbors', 'classmates', 'colleagues', 'soulmates'],
+  timeplane: ['past', 'present', 'future', 'memory', 'dream', 'reality', 'timeless', 'momentary'],
+  props: ['letters', 'cellphone', 'dog', 'cat', 'flowers', 'perfume', 'bicycle', 'camera', 'book', 'music box', 'umbrella'],
+  style: [
+    'tony parsons style',
+    'makoto shinkai style', 
+    'haruki murakami style',
+    'john green style',
+    'sally rooney style',
+    'jojo moyes style',
+    'rainbow rowell style',
+    'cecelia ahern style',
+    'andré aciman style',
+    'nick hornby style',
+    // optional explicit Japanese substyles (not required—GIRL/BOY mapping handles it)
+    'shojo style', 'shoujo style', 'shounen style', 'shonen romance style',
+  ],
+  // Additional mappings for mixed-case StoryTag types
+  countries: ['japan', 'korea', 'usa', 'france', 'italy', 'uk', 'germany', 'ukraine', 'spain'],
+  timeperiod: ['1970s', '1980s', '1990s', '2000s', '2010s', '2020s'],
+  protagonist: [
+    'girl protagonist', 'boy protagonist',
+    'girl', 'boy', 'female', 'male' // <- synonyms for easy tagging
+  ],
+  age: ['high school student', 'university student', 'young adult', 'adult'],
+  party: ['party'],
+  dvd: ['dvd'],
+  cassettetape: ['cassette tape'],
+} as const;
+
+type Category = keyof typeof SCHEMA;
+
+function normalizeTag(tag: string): string {
+  return tag.trim().toLowerCase();
+}
+
+/** Map user tags into the schema buckets */
+function bucketizeTags(input: StoryTag[] = []) {
+  const buckets: Record<Category, string[]> = {
+    season: [],
+    weather: [],
+    location: [],
+    emotion: [],
+    mood: [],
+    ending: [],
+    relationship: [],
+    timeplane: [],
+    props: [],
+    style: [],
+    countries: [],
+    timeperiod: [],
+    protagonist: [],
+    age: [],
+    party: [],
+    dvd: [],
+    cassettetape: [],
+  };
+
+  input.forEach((t) => {
+    const n = normalizeTag(String(t));
+
+    // Synonym mapping for protagonist (GIRL/BOY routing)
+    if (n === 'girl' || n === 'female') buckets.protagonist.push('girl protagonist');
+    if (n === 'boy' || n === 'male')   buckets.protagonist.push('boy protagonist');
+
+    (Object.keys(SCHEMA) as Category[]).forEach((cat) => {
+      const schemaArray = SCHEMA[cat] as readonly string[];
+      if (schemaArray.includes(n)) {
+        buckets[cat].push(n);
+      }
+    });
+  });
+
+  return buckets;
+}
+
+/* ======= Defaults / Priority picks to guarantee “right slot” ======= */
+const DEFAULTS = {
+  season: 'autumn',
+  weather: 'rain',
+  location: 'train',
+  emotion: 'first love',
+  mood: 'bittersweet',
+  ending: 'bittersweet ending',
+  relationship: 'strangers',
+  timeplane: 'present',
+} as const;
+
+function pickOne(buckets: ReturnType<typeof bucketizeTags>, cat: Category, rng: () => number, fallback?: string) {
+  const got = buckets[cat];
+  if (got?.length) return got[0]; // first wins (predictable)
+  // random fallback within allowed set for variety, else hard default
+  const list = SCHEMA[cat] as readonly string[];
+  return fallback ?? seededChoice(rng, list as string[], (DEFAULTS as any)[cat] || list[0]);
+}
+
+/* ============== Mood & Ending consensus (strict) ================== */
+function analyzeMoodFromTagsStrict(buckets: ReturnType<typeof bucketizeTags>) {
+  const mood = buckets.mood[0] || DEFAULTS.mood;
+  const ending = buckets.ending[0] || DEFAULTS.ending;
+  return { mood, ending };
+}
+
+/* ============ “Emotional Mode” engine (one clear vector) =========== */
+const EMOTIONAL_MODES = [
+  'supernatural/magical connection',
+  'time manipulation/parallel worlds',
+  'memory or dreams blending with reality',
+  'technology connecting distant lovers',
+  'silent communication/unspoken understanding',
+  'missed timing/wrong-moment encounters',
+  'childhood friends reconnecting',
+  'strangers with a shared secret',
+  'art or music as the bridge',
+  'letters or messages across time',
+] as const;
+
+function chooseMode(buckets: ReturnType<typeof bucketizeTags>, rng: () => number) {
+  // Bias mode by relationship / timeplane presence:
+  if (buckets.relationship.includes('childhood friends')) return 'childhood friends reconnecting';
+  if (buckets.timeplane.includes('memory') || buckets.timeplane.includes('dream'))
+    return 'memory or dreams blending with reality';
+  if (buckets.props.includes('letters')) return 'letters or messages across time';
+  if (buckets.emotion.includes('separation')) return 'missed timing/wrong-moment encounters';
+  return seededChoice(rng, [...EMOTIONAL_MODES], 'missed timing/wrong-moment encounters');
+}
+
+/* ============== High-impact screenshot moment builder ============== */
+function buildScreenshotMoment(season: string, weather: string, location: string, props: string[]) {
+  // short, visual, poster-ready
+  const prop = props[0];
+  const bits = [
+    `the ${season} ${weather} beading on a ${location} window`,
+    prop ? `a ${prop} held like a promise` : `their hands almost touching`,
+    `light pooling like a quiet confession`,
+  ];
+  return bits.join(', ');
+}
+
+/* ===================== Templates (fallback) ====================== */
+/** Minimal, but forces beats & a twist; tags are injected deterministically. */
 const STORY_TEMPLATES = [
   {
-    title: "Whispers of the Heart",
-    template: `During {season}, when {weather} painted the world differently, they discovered each other at the {location}. What started as a chance encounter became something that would reshape both their lives.
+    title: 'Whispers of the Heart',
+    template: `During {season}, under {weather}, at the {location}, two {relationship} crossed paths. It felt unimportant until later, when small moments began to line up like stars.
 
-The {emotion} between them grew slowly, like dawn breaking over a quiet landscape. Each moment they shared felt both ordinary and miraculous, building into something neither had expected to find.
+The {emotion} didn’t announce itself; it grew in the quiet. They shared {propsline} and pieces of their {timeplane} until the ordinary turned luminous.
 
-Through the {theme} days that followed, they learned that love isn't always about grand gestures or perfect timing. Sometimes it's about choosing to see beauty in another person's imperfections, and finding courage to be vulnerable when it matters most.`
+In those {mood} days, they learned love rarely arrives with certainty. It arrives as a choice. In the end—{ending_twist}.`,
   },
   {
-    title: "Eternal Moments",
-    template: `It began in {season}, when the {weather} created the perfect backdrop for an unexpected meeting. At the {location}, their paths crossed in a way that felt both random and inevitable.
+    title: 'Eternal Moments',
+    template: `It began in {season}, with {weather} veiling the {location}. They were {relationship}, careful with words, careless with time.
 
-The {emotion} they shared wasn't immediate—it built quietly, like music you don't notice until you realize you're humming along. Small conversations became longer ones, casual glances became meaningful exchanges.
+The {emotion} took shape slowly. {propsline_cap} became a ritual, a bridge back to the self each had hidden.
 
-Looking back through those {theme} weeks and months, they understood that love often arrives not as lightning but as sunrise—gradual, warm, and impossible to ignore once you finally see it illuminating everything around you.`
+Looking back, the world had been tipping toward them all along. The sunrise happened inside them. And then—{ending_twist}.`,
   },
   {
-    title: "Destiny's Embrace",
-    template: `Sometimes love arrives like a {weather} in {season}, soft and unexpected, yet powerful enough to change the course of our lives forever. In the quiet moments between heartbeats, they found something extraordinary at the {location}.
+    title: 'Serendipity’s Gift',
+    template: `Fate was smaller than they’d imagined: {weather} breath on the {location} glass, a half-smile, a seat not taken.
 
-The journey of their love story was written in the stars, each chapter more beautiful than the last. They discovered that love isn't about finding someone to complete us, but about finding someone who inspires us to become the best version of ourselves.
+They learned the texture of {emotion}: patient, precise, tender. They protected it with ordinary kindness and {propsline}.
 
-In the embrace of their {emotion}, they found not just happiness, but a profound sense of belonging. Their story became a beautiful reminder that love, in all its forms, is the most precious gift life has to offer.`
+When the moment finally arrived, it felt like memory. The choice was simple, brave, and—{ending_twist}.`,
   },
-  {
-    title: "Serendipity's Gift",
-    template: `Fate has a way of bringing hearts together in the most magical moments. Under the {weather} sky of {season}, at the {location}, destiny orchestrated a meeting that would change two lives forever.
+] as const;
 
-The {emotion} that blossomed between them was like nothing they had ever experienced before. It was a connection that transcended words, a feeling that spoke directly to their souls.
-
-As they navigated the {theme} journey of love together, they discovered that the greatest adventures aren't found in distant lands, but in the depths of each other's hearts. Their story became a testament to the power of serendipity and the beauty of unexpected encounters.`
-  },
-  {
-    title: "Heart's Melody",
-    template: `Love has its own rhythm, its own melody that plays in the hearts of those who are meant to find each other. In the {season} air, beneath the {weather} sky, at the {location}, two hearts began to beat in perfect harmony.
-
-The {emotion} that grew between them was like a beautiful symphony, each note perfectly orchestrated by the universe. They found themselves dancing to a melody only they could hear.
-
-Through the {theme} seasons of their relationship, they learned that love isn't just about the grand moments, but about the quiet interludes, the gentle pauses between heartbeats where true connection lives. Their story became a beautiful composition of love, written in the language of the heart.`
+function fillTemplate(
+  tpl: string,
+  knobs: {
+    season: string;
+    weather: string;
+    location: string;
+    relationship: string;
+    emotion: string;
+    mood: string;
+    timeplane: string;
+    props: string[];
+    ending_twist: string;
   }
-];
+) {
+  const propsline =
+    knobs.props.length > 0 ? `the ${knobs.props.join(', ')}` : 'shared silences';
+  return tpl
+    .replaceAll('{season}', knobs.season)
+    .replaceAll('{weather}', knobs.weather)
+    .replaceAll('{location}', knobs.location)
+    .replaceAll('{relationship}', knobs.relationship)
+    .replaceAll('{emotion}', knobs.emotion)
+    .replaceAll('{mood}', knobs.mood)
+    .replaceAll('{timeplane}', knobs.timeplane)
+    .replaceAll('{propsline}', propsline)
+    .replaceAll('{propsline_cap}', propsline.charAt(0).toUpperCase() + propsline.slice(1))
+    .replaceAll('{ending_twist}', knobs.ending_twist);
+}
 
-function generateStoryFromTemplate(tags: StoryTag[], language: Language): Story {
-  const template = STORY_TEMPLATES[Math.floor(Math.random() * STORY_TEMPLATES.length)];
-  
-  // Fill in template with selected tags
-  let content = template.template;
-  let title = template.title;
-  
-  // Smart tag replacement with normalized case-insensitive matching
-  const normalizedTags = tags.map(t => t.toLowerCase());
-  const replacements: { [key: string]: string } = {
-    '{season}': tags.find(t => ['spring', 'summer', 'autumn', 'winter'].includes(t.toLowerCase())) || 'time',
-    '{weather}': tags.find(t => ['rain', 'snow', 'sunshine', 'storm', 'fog', 'twilight', 'dawn', 'midnight'].includes(t.toLowerCase())) || 'moment',
-    '{location}': tags.find(t => ['train', 'beach', 'city', 'countryside', 'mountain', 'forest', 'library', 'cafe', 'school', 'hospital', 'airport', 'bridge'].includes(t.toLowerCase())) || 'distance',
-    '{emotion}': tags.find(t => ['first love', 'goodbye', 'reunion', 'longing', 'meeting', 'separation', 'second chance', 'farewell'].includes(t.toLowerCase())) || 'magic',
-    '{theme}': tags.find(t => ['bittersweet', 'hopeful', 'melancholic', 'joyful', 'tragic', 'nostalgic', 'peaceful', 'intense'].includes(t.toLowerCase())) || 'journey'
+/* =================== Endings (tone-true twists) =================== */
+function endingTwistFor(ending: string, mode: string) {
+  // concise, tone-aligned, non-cheap
+  const map: Record<string, string[]> = {
+    'happy ending': [
+      'they stayed',
+      'they missed the train and found the day instead',
+      'the answer was ordinary: keep choosing each other',
+    ],
+    'tragic ending': [
+      'one stayed, one crossed the distance that has no maps',
+      'the promise lived on a page they never sent',
+      'the door closed softly, like mercy',
+    ],
+    'bittersweet ending': [
+      'they let go, and it kept them',
+      'they arrived in different years, waving across the glass',
+      'somehow the goodbye felt like a kind of keeping',
+    ],
+    'open-ended': [
+      'they looked up at the same sky and didn’t call it coincidence',
+      'the train pulled in; neither moved—for a breath',
+      'the page ended mid-sentence, on purpose',
+    ],
+    'circular': [
+      'the moment returned to where it began',
+      'they met again, as if remembering forward',
+      'the first hello and last goodbye shook hands',
+    ],
+    'unexpected': [
+      'the silence answered yes',
+      'the missed chance became the truest one',
+      'what they couldn’t say arrived anyway',
+    ],
   };
-  
-  Object.entries(replacements).forEach(([placeholder, value]) => {
-    content = content.replace(new RegExp(placeholder, 'g'), value);
+
+  const pool = map[ending] || map['bittersweet ending'];
+  // flavor by mode (light touch)
+  if (mode.includes('time')) return pool[1] || pool[0];
+  if (mode.includes('letters')) return pool[0];
+  return pool[2] || pool[0];
+}
+
+/* ============= Cover prompt (environment-forward) ============= */
+function buildCoverPrompt(title: string, _tags: StoryTag[], buckets: ReturnType<typeof bucketizeTags>) {
+  const cap = (s?: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : '');
+  const season = buckets.season[0] || DEFAULTS.season;
+  const weather = buckets.weather[0] || DEFAULTS.weather;
+  const loc = buckets.location[0] || DEFAULTS.location;
+  const mood = buckets.mood[0] || DEFAULTS.mood;
+  const extras = buckets.props.length ? `featuring ${buckets.props.join(' and ')}, ` : '';
+
+  return [
+    `Makoto Shinkai anime style illustration for love story "${title}". `,
+    `${cap(season)} season, ${weather} weather, ${loc} setting, `,
+    `${mood} mood, cinematic lighting, ${extras}`,
+    `beautiful anime art style, soft colors, emotional atmosphere, no text,`,
+    `no character faces, focus on environment and mood, 16:9, high quality digital art`,
+  ].join('');
+}
+
+/* ===================== Random Story (fallback) ====================== */
+function generateRandomStory(language: Language, rng: () => number): Story {
+  // deterministic selection of a template
+  const base = STORY_TEMPLATES[Math.floor(rng() * STORY_TEMPLATES.length)];
+  const tags: StoryTag[] = [
+    'Autumn',
+    'Rain',
+    'Train',
+    'First Love',
+    'Bittersweet',
+    'Open-Ended',
+    'Strangers',
+    'Present',
+  ];
+  const buckets = bucketizeTags(tags);
+  const { mood, ending } = analyzeMoodFromTagsStrict(buckets);
+  const mode = chooseMode(buckets, rng);
+  const endTwist = endingTwistFor(ending, mode);
+  const content = fillTemplate(base.template, {
+    season: pickOne(buckets, 'season', rng, DEFAULTS.season),
+    weather: pickOne(buckets, 'weather', rng, DEFAULTS.weather),
+    location: pickOne(buckets, 'location', rng, DEFAULTS.location),
+    relationship: pickOne(buckets, 'relationship', rng, DEFAULTS.relationship),
+    emotion: pickOne(buckets, 'emotion', rng, DEFAULTS.emotion),
+    mood,
+    timeplane: pickOne(buckets, 'timeplane', rng, DEFAULTS.timeplane),
+    props: buckets.props,
+    ending_twist: endTwist,
   });
-  
+
   return {
     id: Date.now().toString(),
-    title,
+    title: base.title,
     content,
     tags,
     language,
     createdAt: new Date().toISOString(),
-    isRandom: false
+    isRandom: true,
   };
 }
 
-function buildCoverPrompt(title: string, tags: StoryTag[], content: string): string {
-  // Extract visual elements from tags
-  const visualElements = {
-    season: tags.find(t => ['Spring', 'Summer', 'Autumn', 'Winter'].includes(t)) || null,
-    weather: tags.find(t => ['Rain', 'Snow', 'Sunshine', 'Storm', 'Fog', 'Twilight', 'Dawn', 'Midnight'].includes(t)) || null,
-    location: tags.find(t => ['Train', 'Beach', 'City', 'Countryside', 'Mountain', 'Forest', 'Library', 'Cafe', 'School', 'Hospital', 'Airport', 'Bridge'].includes(t)) || null,
-    mood: tags.find(t => ['Bittersweet', 'Hopeful', 'Melancholic', 'Joyful', 'Tragic', 'Nostalgic', 'Peaceful', 'Intense'].includes(t)) || 'Bittersweet',
-    elements: tags.filter(t => ['Letters', 'Cellphone', 'Dog', 'Cat', 'Flowers', 'Perfume', 'Bicycle', 'Camera', 'Book', 'Music Box', 'Umbrella'].includes(t))
-  };
-
-  // Build the prompt based on available elements
-  let prompt = `Makoto Shinkai anime style illustration for love story "${title}". `;
-  
-  if (visualElements.season) prompt += `${visualElements.season} season, `;
-  if (visualElements.weather) prompt += `${visualElements.weather.toLowerCase()} weather, `;
-  if (visualElements.location) prompt += `${visualElements.location.toLowerCase()} setting, `;
-  
-  prompt += `${visualElements.mood.toLowerCase()} mood, cinematic lighting, `;
-  
-  if (visualElements.elements.length > 0) {
-    prompt += `featuring ${visualElements.elements.join(' and ').toLowerCase()}, `;
+/* ==================== Style Inspiration Text ==================== */
+function stylePreset(styleTag: string | null): string {
+  switch (styleTag) {
+    case 'tony parsons style':
+      return `Tony Parsons style: contemporary, emotionally honest, realistic love/family, tender but unsentimental, bittersweet, missed chances, quiet bravery.`;
+    case 'haruki murakami style':
+      return `Haruki Murakami style: dreamlike nostalgia, subtle surreal bleed, quiet longing, restrained lyricism.`;
+    case 'john green style':
+      return `John Green style: witty, young love with intellectual spark, humor braided with pain.`;
+    case 'sally rooney style':
+      return `Sally Rooney style: intimate realism, unspoken dynamics, modern vulnerability.`;
+    case 'jojo moyes style':
+      return `Jojo Moyes style: hopeful through sorrow, transformative relationships, earnest warmth.`;
+    case 'rainbow rowell style':
+      return `Rainbow Rowell style: tender first love, gentle humor, everyday magic.`;
+    case 'cecelia ahern style':
+      return `Cecelia Ahern style: soft magical realism, healing through love, lifelong ties.`;
+    case 'andré aciman style':
+      return `André Aciman style: lush sensual memory, summered longing, time-haunted desire.`;
+    case 'nick hornby style':
+      return `Nick Hornby style: music-tinged self-inventory, sardonic warmth, pop-cultural texture.`;
+    default:
+      return `Makoto Shinkai style: visual poetry, fate and timing, weather as feeling, luminous stillness.`;
   }
-
-  // Add style specifications
-  prompt += `beautiful anime art style, soft colors, emotional atmosphere, no text, no characters' faces clearly visible, focus on environment and mood, 16:9 aspect ratio, high quality digital art`;
-
-  return prompt;
 }
 
-function generateRandomStory(language: Language): Story {
-  const allTags: StoryTag[] = [
-    'Spring', 'Summer', 'Autumn', 'Winter',
-    'Rain', 'Snow', 'Sunshine', 'Storm', 'Fog', 'Twilight', 'Dawn', 'Midnight',
-    'Train', 'Beach', 'City', 'Countryside', 'Mountain', 'Forest', 'Library', 'Cafe', 'School', 'Hospital', 'Airport', 'Bridge',
-    'First Love', 'Goodbye', 'Reunion', 'Longing', 'Meeting', 'Separation', 'Second Chance', 'Farewell',
-    'Bittersweet', 'Hopeful', 'Melancholic', 'Joyful', 'Tragic', 'Nostalgic', 'Peaceful', 'Intense',
-    'Open-Ended', 'Happy Ending', 'Tragic Ending', 'Bittersweet Ending', 'Circular', 'Unexpected',
-    'Childhood Friends', 'Strangers', 'Ex-Lovers', 'Pen Pals', 'Neighbors', 'Classmates', 'Colleagues', 'Soulmates',
-    'Past', 'Present', 'Future', 'Memory', 'Dream', 'Reality', 'Timeless', 'Momentary'
+/* ==================== Title Generation ==================== */
+function generateTitle(buckets: ReturnType<typeof bucketizeTags>, rng: () => number): string {
+  const titleTemplates = [
+    // Weather-based
+    'Beneath the {weather} Sky',
+    'When {weather} Fell',
+    'The {weather} Between Us',
+    
+    // Location-based
+    'Letters from the {location}',
+    'The {location} Promise',
+    'Echoes at the {location}',
+    
+    // Emotion-based
+    'The Art of {emotion}',
+    'Before {emotion}',
+    'After {emotion}',
+    
+    // Season-based
+    '{season} Hearts',
+    'The Last {season}',
+    'Until {season} Comes',
+    
+    // Generic poetic
+    'Invisible Threads',
+    'Silent Conversations',
+    'The Space Between',
+    'Unspoken Words',
+    'Borrowed Time',
+    'Tender Distance',
   ];
   
-  // Select 4-6 random tags for variety
-  const numTags = Math.floor(Math.random() * 3) + 4;
-  const shuffled = allTags.sort(() => 0.5 - Math.random());
-  const selectedTags = shuffled.slice(0, numTags);
+  // Pick template based on available tags
+  let template = seededChoice(rng, titleTemplates, 'Whispers of the Heart');
   
-  return generateStoryFromTemplate(selectedTags, language);
+  // Fill template with actual tag values
+  if (template.includes('{weather}') && buckets.weather.length > 0) {
+    const weather = buckets.weather[0].charAt(0).toUpperCase() + buckets.weather[0].slice(1);
+    template = template.replace('{weather}', weather);
+  } else if (template.includes('{location}') && buckets.location.length > 0) {
+    const location = buckets.location[0].charAt(0).toUpperCase() + buckets.location[0].slice(1);
+    template = template.replace('{location}', location);
+  } else if (template.includes('{emotion}') && buckets.emotion.length > 0) {
+    const emotion = buckets.emotion[0].split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+    template = template.replace('{emotion}', emotion);
+  } else if (template.includes('{season}') && buckets.season.length > 0) {
+    const season = buckets.season[0].charAt(0).toUpperCase() + buckets.season[0].slice(1);
+    template = template.replace('{season}', season);
+  } else {
+    // Fallback to generic titles if no matching tags
+    const genericTitles = [
+      'Invisible Threads',
+      'Silent Conversations', 
+      'The Space Between',
+      'Unspoken Words',
+      'Borrowed Time',
+      'Tender Distance',
+    ];
+    template = seededChoice(rng, genericTitles, 'Whispers of the Heart');
+  }
+  
+  return template;
 }
 
+/* ==================== JP Romance Substyle (Shōjo/Shōnen) ==================== */
+function jpnRomancePreset(language: Language, buckets: ReturnType<typeof bucketizeTags>): string {
+  const isUkr = /ukrain/i.test(String(language));
+  const hasGirl =
+    buckets.protagonist.includes('girl protagonist') ||
+    buckets.protagonist.includes('girl') ||
+    buckets.protagonist.includes('female');
+  const hasBoy =
+    buckets.protagonist.includes('boy protagonist') ||
+    buckets.protagonist.includes('boy') ||
+    buckets.protagonist.includes('male');
+
+  if (hasGirl) {
+    // Сёдзё (Shōjo)
+    return isUkr
+      ? `Сёдзё (Shōjo): інтимний ракурс, м’яка поетичність, увага до дрібних дотиків та жестів, внутрішні переживання, ніжний темп; кульмінація — тихий, але рішучий емоційний вибір.`
+      : `Shōjo (Сёдзё): intimate interiority, soft poetic tone, small tactile details, gentle pacing, quiet bravery; climax via a tender, decisive choice.`;
+  }
+  if (hasBoy) {
+    // Сёнэн (Shōnen) romantic tone
+    return isUkr
+      ? `Сёнэн (Shōnen, романтика): динамічніші дієслова, чіткі дії, дружба/підтримка, пряма емоційність без пафосу; фінал — короткий сміливий жест, що змінює все.`
+      : `Shōnen (Сёнэн, romantic): more kinetic verbs, clear actions, camaraderie/support, direct but restrained emotion; ending hinges on a bold, simple gesture.`;
+  }
+  return ''; // default: no forced JPN substyle
+}
+
+/* ==================== Build strong LLM Prompt ==================== */
+function buildLLMPrompt(
+  language: Language,
+  storyTags: StoryTag[] = [],
+  rng: () => number
+) {
+  const buckets = bucketizeTags(storyTags);
+  const season = pickOne(buckets, 'season', rng, DEFAULTS.season);
+  const weather = pickOne(buckets, 'weather', rng, DEFAULTS.weather);
+  const location = pickOne(buckets, 'location', rng, DEFAULTS.location);
+  const relationship = pickOne(buckets, 'relationship', rng, DEFAULTS.relationship);
+  const emotion = pickOne(buckets, 'emotion', rng, DEFAULTS.emotion);
+  const timeplane = pickOne(buckets, 'timeplane', rng, DEFAULTS.timeplane);
+  const { mood, ending } = analyzeMoodFromTagsStrict(buckets);
+  const mode = chooseMode(buckets, rng);
+  const style = buckets.style[0] || null;
+
+  const screenshot = buildScreenshotMoment(season, weather, location, buckets.props);
+  const twist = endingTwistFor(ending, mode);
+
+  // Blend author preset with JP substyle determined by GIRL/BOY tags
+  const JPN_STYLE = jpnRomancePreset(language, buckets);
+  const STYLE = [stylePreset(style), JPN_STYLE].filter(Boolean).join('\n');
+
+  const prompt = `
+LANGUAGE: ${language}
+SEASON: ${season} | WEATHER: ${weather} | LOCATION: ${location}
+RELATIONSHIP: ${relationship} | EMOTION: ${emotion} | TIMEPLANE: ${timeplane}
+MOOD: ${mood} | ENDING: ${ending}
+MODE: ${mode}
+STYLE: ${STYLE}
+PROPS: ${buckets.props.join(', ') || 'none'}
+
+GOOSEBUMPS DIRECTIVE:
+- Prioritize visceral tenderness + a single unforgettable "poster frame": ${screenshot}.
+- Build toward a quiet but decisive twist aligned with ENDING: ${twist}.
+- Absolutely NO character names; only pronouns or roles (the girl, the boy, the student, the teacher, they).
+- Cinematic texture: sound, light, small tactile details (rain on sleeve, breath on window), no purple prose.
+
+STRUCTURE (350–450 words):
+1) HOOK (2–3 sentences): instant ache—stakes in subtext.
+2) DEVELOPMENT (2–3 beats): specific actions that reveal yearning/fear.
+3) SCREENSHOT MOMENT: freeze-frame image (described once, precisely).
+4) RESONANT ENDING LINE(S): execute ${ending} via ${mode}. Twist = ${twist}.
+
+FORBIDDEN:
+- No car-crash clichés, no melodramatic sirens, no meta-commentary.
+- No "he swore he heard/felt..." phrasing. No names. No moralizing.
+
+OUTPUT:
+- Return ONLY the story text in ${language}. No title or headings.
+`.trim();
+
+  return { prompt, season, weather, location, mood, ending, style, buckets };
+}
+
+/* ===================== POST Handler ====================== */
 export async function POST(request: NextRequest): Promise<NextResponse<StoryGenerationResponse>> {
   try {
-    const body: StoryGenerationRequest = await request.json();
-    
+    const body: StoryGenerationRequest & {
+      seed?: string | number;
+      goosebump?: boolean;
+      generateCover?: boolean;
+    } = await request.json();
+
     if (!body.language) {
       return NextResponse.json(
         { success: false, message: 'Language is required' },
         { status: 400 }
       );
     }
-    
+
+    // deterministic RNG
+    const seedStr = String(
+      body.seed ??
+        (body.tags ? JSON.stringify(body.tags) : '') +
+          '|' +
+          String(body.language) +
+          '|' +
+          (body.random ? 'R' : 'T')
+    );
+    const seed = xmur3(seedStr)();
+    const rng = mulberry32(seed);
+
     let story: Story;
-    
+
+    /* ============== Build request-driven or random story ============== */
     if (body.random) {
-      // Generate random story
-      story = generateRandomStory(body.language);
+      story = generateRandomStory(body.language, rng);
     } else if (body.tags && body.tags.length > 0) {
-      // Generate story with selected tags
-      story = generateStoryFromTemplate(body.tags, body.language);
+      // Use LLM path or fallback template with strict tag fidelity
+      const { prompt, buckets } = buildLLMPrompt(
+        body.language,
+        body.tags,
+        rng
+      );
+      
+      const generatedTitle = generateTitle(buckets, rng);
+
+      const base: Story = {
+        id: randomUUID(),
+        title: generatedTitle,
+        content: '',
+        tags: body.tags,
+        language: body.language,
+        createdAt: new Date().toISOString(),
+        isRandom: false,
+      };
+
+      if (openai) {
+        try {
+          const completion = await openai.chat.completions.create({
+            model: 'gpt-4o',
+            messages: [
+              {
+                role: 'system',
+                content: `You are a master romantic short-story writer. Output ONLY the story text, nothing else. No names; only pronouns or roles.`,
+              },
+              { role: 'user', content: prompt },
+            ],
+            max_tokens: 900,
+            temperature: 0.9,
+            top_p: 0.9,
+            frequency_penalty: 0.6,
+            presence_penalty: 0.4,
+          });
+
+          base.content = completion.choices[0]?.message?.content?.trim() || '';
+
+          // Optional cover
+          if (body.generateCover) {
+            try {
+              const coverPrompt = buildCoverPrompt(generatedTitle, body.tags, buckets);
+              const imageResponse = await openai.images.generate({
+                model: 'dall-e-3',
+                prompt: coverPrompt,
+                size: '1792x1024',
+                quality: 'standard',
+                n: 1,
+              });
+              const url = imageResponse.data?.[0]?.url;
+              if (url) {
+                base.coverImage = url;
+                base.coverPrompt = coverPrompt;
+              }
+            } catch (coverError) {
+              console.error('Cover generation failed:', coverError);
+              // Cover failed but user will still be charged for the API call
+            }
+          }
+
+          story = base;
+        } catch (e) {
+          // fallback to template if LLM fails
+          const buckets = bucketizeTags(body.tags);
+          const chosen = STORY_TEMPLATES[Math.floor(rng() * STORY_TEMPLATES.length)];
+          const mode = chooseMode(buckets, rng);
+          const endTwist = endingTwistFor(buckets.ending[0] || DEFAULTS.ending, mode);
+
+          story = {
+            id: randomUUID(),
+            title: chosen.title,
+            content: fillTemplate(chosen.template, {
+              season: pickOne(buckets, 'season', rng, DEFAULTS.season),
+              weather: pickOne(buckets, 'weather', rng, DEFAULTS.weather),
+              location: pickOne(buckets, 'location', rng, DEFAULTS.location),
+              relationship: pickOne(buckets, 'relationship', rng, DEFAULTS.relationship),
+              emotion: pickOne(buckets, 'emotion', rng, DEFAULTS.emotion),
+              mood: buckets.mood[0] || DEFAULTS.mood,
+              timeplane: pickOne(buckets, 'timeplane', rng, DEFAULTS.timeplane),
+              props: buckets.props,
+              ending_twist: endTwist,
+            }),
+            tags: body.tags,
+            language: body.language,
+            createdAt: new Date().toISOString(),
+            isRandom: false,
+          };
+        }
+      } else {
+        // no OpenAI configured → template fallback
+        const buckets2 = bucketizeTags(body.tags);
+        const chosen = STORY_TEMPLATES[Math.floor(rng() * STORY_TEMPLATES.length)];
+        const mode = chooseMode(buckets2, rng);
+        const endTwist = endingTwistFor(buckets2.ending[0] || DEFAULTS.ending, mode);
+
+        story = {
+          id: randomUUID(),
+          title: chosen.title,
+          content: fillTemplate(chosen.template, {
+            season: pickOne(buckets2, 'season', rng, DEFAULTS.season),
+            weather: pickOne(buckets2, 'weather', rng, DEFAULTS.weather),
+            location: pickOne(buckets2, 'location', rng, DEFAULTS.location),
+            relationship: pickOne(buckets2, 'relationship', rng, DEFAULTS.relationship),
+            emotion: pickOne(buckets2, 'emotion', rng, DEFAULTS.emotion),
+            mood: buckets2.mood[0] || DEFAULTS.mood,
+            timeplane: pickOne(buckets2, 'timeplane', rng, DEFAULTS.timeplane),
+            props: buckets2.props,
+            ending_twist: endTwist,
+          }),
+          tags: body.tags,
+          language: body.language,
+          createdAt: new Date().toISOString(),
+          isRandom: false,
+        };
+      }
     } else {
       return NextResponse.json(
         { success: false, message: 'No tags provided or random flag not set' },
         { status: 400 }
       );
     }
+
+    // Calculate cover cost - user is charged even if generation fails (API limitation)
+    const coverCost = body.generateCover ? 4 : 0;
+
+    // Build response message
+    let message = openai
+      ? `Story crafted (${(story.tags || []).find((t) => String(t).toLowerCase().includes('style')) || 'Mixed Inspirations'}) in ${story.language}`
+      : 'Story generated with template fallback';
     
-    // Try to enhance with OpenAI if available
-    if (openai) {
-      try {
-        console.log(`Using AI to generate story with professional system in ${body.language}...`);
-        
-        // 🎬 ENHANCED ROMANTIC STYLE PROMPT WITH AUTHOR-SPECIFIC REFERENCES
-        const moodAnalysis = analyzeMoodFromTags(body.tags || []);
-        
-        // Enhanced flavor control - map mood/ending tags to specific tones
-        const endingTags = story.tags.filter(tag => 
-          ['happy ending', 'tragic ending', 'bittersweet ending', 'open-ended', 'circular', 'unexpected'].includes(tag.toLowerCase())
-        );
-        const flavorControl = endingTags.length > 0 ? 
-          `End with ${endingTags[0].toLowerCase()} tone.` : 
-          `End with ${moodAnalysis.toLowerCase()} emotional resonance.`;
-        
-        // Check if a specific author/style is selected
-        const selectedStyle = story.tags.find(tag => tag.includes('Style'));
-        
-        let styleInspiration = '';
-        if (selectedStyle) {
-          // Use specific author style
-          switch (selectedStyle) {
-            case 'Tony Parsons Style':
-              styleInspiration = `Tony Parsons Style: Contemporary, emotionally honest, realistic love/loss. Like "Man and Boy", Blue Valentine, Normal People, About Time. Everyday realism, bittersweet tone, missed chances.`;
-              break;
-            case 'Haruki Murakami Style':
-              styleInspiration = `Murakami Style: Dreamlike, nostalgic, mysterious. Like "Norwegian Wood", "Kafka on the Shore". Melancholic beauty, surreal undertones, jazz-like rhythm.`;
-              break;
-            case 'John Green Style':
-              styleInspiration = `John Green Style: Young love with intellectual depth, witty banter. Like "The Fault in Our Stars". Mix humor with heartbreak, authentic teen voices.`;
-              break;
-            case 'Sally Rooney Style':
-              styleInspiration = `Sally Rooney Style: Intimate, psychological, modern complexity. Like "Normal People". Subtle dynamics, unspoken feelings, deep psychology.`;
-              break;
-            case 'Jojo Moyes Style':
-              styleInspiration = `Jojo Moyes Style: Emotional, uplifting despite tragedy. Like "Me Before You". Transformative relationships, bittersweet hope.`;
-              break;
-            case 'Rainbow Rowell Style':
-              styleInspiration = `Rainbow Rowell Style: Tender, realistic first love, gentle humor. Like "Eleanor & Park". Sweet, genuine emotions, everyday magic.`;
-              break;
-            case 'Cecelia Ahern Style':
-              styleInspiration = `Cecelia Ahern Style: Magical realism, healing through love. Like "Love, Rosie", "P.S. I Love You". Missed chances, lifelong connections.`;
-              break;
-            case 'André Aciman Style':
-              styleInspiration = `André Aciman Style: Poetic, sensual first love. Like "Call Me by Your Name". Lush descriptions, intense longing, memory and desire.`;
-              break;
-            case 'Nick Hornby Style':
-              styleInspiration = `Nick Hornby Style: Music-centered, self-deprecating humor. Like "High Fidelity". Pop culture references, relationship introspection.`;
-              break;
-            default: // Makoto Shinkai Style
-              styleInspiration = `Makoto Shinkai Style: Visual poetry, fate and timing. Like Your Name, Garden of Words. Bittersweet connections, stunning imagery.`;
-          }
-        } else {
-          // Use all references when no specific style is selected
-          styleInspiration = `Mixed Inspirations: Your Name, Norwegian Wood, The Fault in Our Stars, Normal People, Call Me by Your Name, Blue Valentine, La La Land, About Time, Your Lie in April.`;
-        }
-        
-        // Build structured user prompt with session controls
-        const banPhrases = [
-          "years later", "the wind carried", "swore he heard", "swore she heard", 
-          "beautiful, isn't it?", "he swore he could", "she swore she could",
-          "voice whisper", "scent on the wind", "years later he stood"
-        ];
-
-        const bannedMotifs = [
-          "car accident", "blue umbrella", "fireworks blooming", 
-          "telescope on mountain", "train platform goodbye"
-        ];
-
-        const diversitySeed = [
-          "wet crosswalk paint", "elevator fog", "vending machine hum", 
-          "notification glow", "coffee steam patterns", "escalator rhythms"
-        ];
-
-        const romanticStoryPrompt = `
-LANGUAGE: ${body.language}
-TAGS: ${JSON.stringify(story.tags)}
-STYLE: ${styleInspiration}
-FLAVOR: ${endingTags.length > 0 ? endingTags[0].toLowerCase().replace(' ending', '') : moodAnalysis.toLowerCase()}
-BAN_PHRASES: ${JSON.stringify(banPhrases)}
-BANNED_MOTIFS: ${JSON.stringify(bannedMotifs)}
-DIVERSITY_SEED: ${JSON.stringify(diversitySeed)}
-
-**CRITICAL REMINDER: NO CHARACTER NAMES. Use only "he/she/they/the girl/the boy/the student" etc.**
-
-Write the story now. Return only the story text in ${body.language}.`.trim();
-
-        const completion = await openai.chat.completions.create({
-          // 🚀 UPGRADED TO GPT-4o for better quality
-          model: "gpt-4o",
-          messages: [
-            {
-              role: "system", 
-              content: `You are a master storyteller crafting unique, emotionally powerful romantic short stories for each request. Output **only the story** (no headings or meta).
-
-LANGUAGE RULES
-- If user requests Ukrainian: Think in Ukrainian first, write idiomatic Ukrainian (natural rhythm, cultural nuance). Do **not** translate from English.
-- If user requests English: Write in natural, contemporary English.
-- The story MUST be in the exact language requested.
-
-LENGTH & FORM
-- 350–450 words total.
-- Start with an immediate emotional hook (first 2–3 sentences).
-- Build toward one precise, unforgettable "screenshot moment."
-- End with a resonant impact (quiet twist, soft ache, or gentle lift). No moralizing.
-
-UNIQUENESS MANDATE
-- Every story must feel fresh given the tags. Do **not** reuse plot skeletons, meet-cutes, or endings.
-- Vary narrative mechanics, pacing, and sentence lengths.
-- Avoid recurring props/settings unless present in the tags.
-
-FORBIDDEN
-- **NEVER use character names** - refer only to "he/she/they", "the girl/boy", "the student/teacher", etc.
-- No phrases like: "he swore he heard/felt/saw…", "the wind carried her scent/voice", "years later…", "beautiful, isn't it?"
-- No repeated tragic car accidents or siren-news beats.
-- No celebrity likenesses, explicit content, or gore.
-- No meta commentary about writing.
-
-EMOTIONAL MODES (pick ONE that best fits the tags)
-- Supernatural/magical connection
-- Time manipulation/parallel worlds  
-- Memory or dreams blending with reality
-- Technology connecting distant lovers
-- Silent communication/unspoken understanding
-- Missed timing/wrong-moment encounters
-- Childhood friends reconnecting
-- Strangers with a shared secret
-- Art or music as the bridge
-- Letters or messages across time
-
-CINEMATIC STYLE
-- Write like a film scene: specific light, weather, texture, and sound.
-- One "screenshot moment" (e.g., a single image a poster could capture).
-- Poetic but restrained. Avoid purple prose.
-
-STRUCTURE GUIDANCE
-1) Hook: instant emotional tension.
-2) Development: deepen character desire/fear with 1–2 concrete beats.
-3) Screenshot moment: a single visual/emotional still that crystallizes the theme.
-4) Resolution line(s): an image or action that lingers.
-
-TAG FIDELITY
-- Respect tags strictly. If a tag is absent, don't invent it.
-- If "hopeful/tragic/open-ended" flavor is provided, align the ending tone precisely.
-
-OUTPUT
-- Return only the story text in the requested language. No title unless asked.
-- **CRITICAL: Use NO character names whatsoever. Only pronouns and descriptions.**`
-            },
-            {
-              role: "user",
-              content: romanticStoryPrompt
-            }
-          ],
-          // 🚀 OPTIMIZED FOR UNIQUENESS AND CREATIVITY
-          max_tokens: 900, // Allow for full 350-450 word stories
-          temperature: 0.9, // High creativity
-          top_p: 0.9, // Diverse vocabulary
-          frequency_penalty: 0.6, // Strong anti-repetition
-          presence_penalty: 0.4, // Encourage new topics
-        });
-        
-        if (completion.choices[0]?.message?.content) {
-          story.content = completion.choices[0].message.content;
-          
-          // Generate cover image if requested
-          if (body.generateCover) {
-            try {
-              console.log('Generating cover image for story...');
-              const coverPrompt = buildCoverPrompt(story.title, story.tags, story.content);
-              
-              const imageResponse = await openai.images.generate({
-                model: "dall-e-3",
-                prompt: coverPrompt,
-                size: "1792x1024",
-                quality: "standard",
-                n: 1,
-              });
-
-              if (imageResponse.data[0]?.url) {
-                story.coverImage = imageResponse.data[0].url;
-                story.coverPrompt = coverPrompt;
-                console.log('Cover image generated successfully');
-              }
-            } catch (coverError) {
-              console.error('Cover generation failed:', coverError);
-              // Continue without cover - don't fail the whole request
-            }
-          }
-          
-          // Generate contextual title from story tags and mood
-          const generateContextualTitle = (tags: StoryTag[], mood: string): string => {
-            const seasonWords = tags.filter(t => ['spring', 'summer', 'autumn', 'winter'].includes(t.toLowerCase()));
-            const weatherWords = tags.filter(t => ['rain', 'snow', 'storm', 'twilight', 'dawn'].includes(t.toLowerCase()));
-            const locationWords = tags.filter(t => ['train', 'beach', 'city', 'school', 'library'].includes(t.toLowerCase()));
-            const elementWords = tags.filter(t => ['letters', 'flowers', 'music box', 'bicycle', 'camera'].includes(t.toLowerCase()));
-            
-            const titleParts: string[] = [];
-            if (seasonWords.length > 0) titleParts.push(seasonWords[0]);
-            if (weatherWords.length > 0) titleParts.push(weatherWords[0]);
-            if (locationWords.length > 0) titleParts.push(locationWords[0]);
-            if (elementWords.length > 0) titleParts.push(elementWords[0]);
-            
-            if (titleParts.length === 0) {
-              // Fallback titles based on mood
-              const moodTitles: { [key: string]: string[] } = {
-                'bittersweet': ['Sweet Sorrow', 'Tender Farewell', 'Gentle Goodbye'],
-                'hopeful': ['New Dawn', 'Tomorrow\'s Promise', 'Endless Sky'],
-                'melancholic': ['Fading Light', 'Silent Tears', 'Distant Memory'],
-                'tragic': ['Last Dance', 'Final Words', 'Broken Dreams'],
-                'nostalgic': ['Yesterday\'s Echo', 'Forgotten Song', 'Time\'s Shadow']
-              };
-              const moodKey = mood.toLowerCase();
-              const fallbackTitles = moodTitles[moodKey] || ['Untitled', 'Love Story', 'Heart\'s Journey'];
-              return fallbackTitles[Math.floor(Math.random() * fallbackTitles.length)];
-            }
-            
-            return titleParts.slice(0, 2).join(' & ');
-          };
-          
-          story.title = generateContextualTitle(story.tags, moodAnalysis);
-          const styleUsed = selectedStyle || 'Mixed Inspirations';
-          console.log(`Story generated with AI - ${styleUsed} in ${body.language} with ${moodAnalysis} mood`);
-          
-          // Log cost information
-          const usage = completion.usage;
-          if (usage) {
-            console.log(`Tokens used: ${usage.total_tokens} (input: ${usage.prompt_tokens}, output: ${usage.completion_tokens})`);
-            // AI model costs: $0.005 per 1K input tokens, $0.015 per 1K output tokens
-            const inputCost = (usage.prompt_tokens / 1000) * 0.005;
-            const outputCost = (usage.completion_tokens / 1000) * 0.015;
-            const totalCost = inputCost + outputCost;
-            console.log(`Estimated cost: $${totalCost.toFixed(6)}`);
-            console.log(`Quality: AI-powered with ${styleUsed} in ${body.language} - ${moodAnalysis} mood`);
-          }
-        }
-      } catch (error) {
-        console.error('AI generation error:', error);
-        console.log('Falling back to template-generated story');
-        // Keep the template-generated story
+    if (coverCost > 0) {
+      if (story.coverImage) {
+        message += ` + Cover (${coverCost}¢)`;
+      } else {
+        message += ` + Cover generation failed (${coverCost}¢ charged)`;
       }
-    } else {
-      console.log('AI not configured, using template-generated story');
     }
-    
-    // Calculate cover cost if generated
-    const coverCost = body.generateCover && story.coverImage ? 4 : 0; // 4 cents for DALL-E 3 standard
-    
+
     return NextResponse.json({
       success: true,
       story,
       coverCost,
-      message: openai ? 
-        `Story crafted with AI-powered system (${story.tags.find(tag => tag.includes('Style')) || 'Mixed Inspirations'} in ${body.language})${coverCost > 0 ? ` + Cover (${coverCost}¢)` : ''}` : 
-        'Story generated with beautiful templates'
+      message,
     });
-    
   } catch (error) {
     console.error('Story generation error:', error);
     return NextResponse.json(
@@ -426,32 +718,4 @@ OUTPUT
       { status: 500 }
     );
   }
-}
-
-// Helper function to analyze mood from selected tags
-function analyzeMoodFromTags(tags: StoryTag[]): string {
-  const moodTags = tags.filter(tag => 
-    ['Bittersweet', 'Hopeful', 'Melancholic', 'Joyful', 'Tragic', 'Nostalgic', 'Peaceful', 'Intense'].includes(tag)
-  );
-  
-  const endingTags = tags.filter(tag => 
-    ['Open-Ended', 'Happy Ending', 'Tragic Ending', 'Bittersweet Ending', 'Circular', 'Unexpected'].includes(tag)
-  );
-  
-  if (moodTags.length > 0) {
-    return moodTags[0]; // Use the first mood tag
-  } else if (endingTags.length > 0) {
-    // Map endings to moods
-    const endingToMood: Record<string, string> = {
-      'Happy Ending': 'Hopeful',
-      'Tragic Ending': 'Tragic',
-      'Bittersweet Ending': 'Bittersweet',
-      'Open-Ended': 'Melancholic',
-      'Circular': 'Nostalgic',
-      'Unexpected': 'Intense'
-    };
-    return endingToMood[endingTags[0]] || 'Melancholic';
-  }
-  
-  return 'Melancholic'; // Default mood for Makoto Shinkai style
 }
