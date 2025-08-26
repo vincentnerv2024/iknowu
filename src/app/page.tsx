@@ -19,6 +19,8 @@ export default function Home() {
   const [selectedLanguage, setSelectedLanguage] = useState<Language>('English');
   const [generatedStory, setGeneratedStory] = useState<Story | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isGeneratingCover, setIsGeneratingCover] = useState(false);
+  const [generateCoverWithStory, setGenerateCoverWithStory] = useState(false);
   const [notifications, setNotifications] = useState<Notification[]>([]);
 
   const addNotification = (type: 'success' | 'error' | 'info', message: string) => {
@@ -53,7 +55,8 @@ export default function Home() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ 
           tags: selectedTags,
-          language: selectedLanguage
+          language: selectedLanguage,
+          generateCover: generateCoverWithStory
         })
       });
       
@@ -61,7 +64,11 @@ export default function Home() {
         const result = await response.json();
         if (result.success) {
           setGeneratedStory(result.story);
-          addNotification('success', result.message || 'Story generated successfully!');
+          let message = result.message || 'Story generated successfully!';
+          if (result.coverCost > 0) {
+            message += ` (Cover generation cost: ${result.coverCost}¢)`;
+          }
+          addNotification('success', message);
         } else {
           addNotification('error', result.message || 'Failed to generate story');
         }
@@ -74,6 +81,46 @@ export default function Home() {
       addNotification('error', 'Network error. Please try again.');
     } finally {
       setIsGenerating(false);
+    }
+  };
+
+  const generateCoverForStory = async (story: Story) => {
+    setIsGeneratingCover(true);
+    
+    try {
+      const response = await fetch('/api/generate-cover', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          storyId: story.id,
+          title: story.title,
+          content: story.content,
+          tags: story.tags
+        })
+      });
+      
+      if (response.ok) {
+        const result = await response.json();
+        if (result.success && result.imageUrl) {
+          // Update the story with the cover image
+          const updatedStory = {
+            ...story,
+            coverImage: result.imageUrl
+          };
+          setGeneratedStory(updatedStory);
+          addNotification('success', `Cover generated! Cost: ${result.cost}¢`);
+        } else {
+          addNotification('error', result.message || 'Failed to generate cover');
+        }
+      } else {
+        const errorData = await response.json();
+        addNotification('error', errorData.message || 'Failed to generate cover');
+      }
+    } catch (error) {
+      console.error('Failed to generate cover:', error);
+      addNotification('error', 'Network error. Please try again.');
+    } finally {
+      setIsGeneratingCover(false);
     }
   };
 
@@ -382,6 +429,24 @@ The next summer, standing under the bursting fireworks, the colors bleeding into
                 />
               </div>
               
+              {/* Cover Generation Option */}
+              <div className="bg-white/5 rounded-lg p-4 border border-white/10">
+                <label className="flex items-center space-x-3">
+                  <input
+                    type="checkbox"
+                    checked={generateCoverWithStory}
+                    onChange={(e) => setGenerateCoverWithStory(e.target.checked)}
+                    className="w-4 h-4 text-pink-600 bg-gray-100 border-gray-300 rounded focus:ring-pink-500 focus:ring-2"
+                  />
+                  <span className="text-white text-sm">
+                    Generate Makoto Shinkai-style cover image <span className="text-pink-400">(+4¢)</span>
+                  </span>
+                </label>
+                <p className="text-white/60 text-xs mt-2 ml-7">
+                  Beautiful anime-style cover art based on your story tags and mood
+                </p>
+              </div>
+
               <div className="space-y-4">
                 <motion.button
                   whileHover={{ scale: 1.02 }}
@@ -396,7 +461,7 @@ The next summer, standing under the bursting fireworks, the colors bleeding into
                     <BookOpen className="h-5 w-5" />
                   )}
                   <span>
-                    {isGenerating ? 'Creating Your Story...' : 'Generate Story with Tags'}
+                    {isGenerating ? 'Creating Your Story...' : `Generate Story${generateCoverWithStory ? ' + Cover' : ''}`}
                   </span>
                 </motion.button>
                 
@@ -428,7 +493,11 @@ The next summer, standing under the bursting fireworks, the colors bleeding into
               className="bg-white/5 backdrop-blur-xl rounded-2xl p-8 border border-white/10 min-h-[400px] flex items-center justify-center"
             >
               {generatedStory ? (
-                <StoryCard story={generatedStory} />
+                <StoryCard 
+                  story={generatedStory} 
+                  onGenerateCover={generateCoverForStory}
+                  isGeneratingCover={isGeneratingCover}
+                />
               ) : (
                 <div className="text-center text-white/60">
                   <Heart className="h-16 w-16 mx-auto mb-4 text-pink-400" />

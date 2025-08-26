@@ -86,6 +86,35 @@ function generateStoryFromTemplate(tags: StoryTag[], language: Language): Story 
   };
 }
 
+function buildCoverPrompt(title: string, tags: StoryTag[], content: string): string {
+  // Extract visual elements from tags
+  const visualElements = {
+    season: tags.find(t => ['Spring', 'Summer', 'Autumn', 'Winter'].includes(t)) || null,
+    weather: tags.find(t => ['Rain', 'Snow', 'Sunshine', 'Storm', 'Fog', 'Twilight', 'Dawn', 'Midnight'].includes(t)) || null,
+    location: tags.find(t => ['Train', 'Beach', 'City', 'Countryside', 'Mountain', 'Forest', 'Library', 'Cafe', 'School', 'Hospital', 'Airport', 'Bridge'].includes(t)) || null,
+    mood: tags.find(t => ['Bittersweet', 'Hopeful', 'Melancholic', 'Joyful', 'Tragic', 'Nostalgic', 'Peaceful', 'Intense'].includes(t)) || 'Bittersweet',
+    elements: tags.filter(t => ['Letters', 'Cellphone', 'Dog', 'Cat', 'Flowers', 'Perfume', 'Bicycle', 'Camera', 'Book', 'Music Box', 'Umbrella'].includes(t))
+  };
+
+  // Build the prompt based on available elements
+  let prompt = `Makoto Shinkai anime style illustration for love story "${title}". `;
+  
+  if (visualElements.season) prompt += `${visualElements.season} season, `;
+  if (visualElements.weather) prompt += `${visualElements.weather.toLowerCase()} weather, `;
+  if (visualElements.location) prompt += `${visualElements.location.toLowerCase()} setting, `;
+  
+  prompt += `${visualElements.mood.toLowerCase()} mood, cinematic lighting, `;
+  
+  if (visualElements.elements.length > 0) {
+    prompt += `featuring ${visualElements.elements.join(' and ').toLowerCase()}, `;
+  }
+
+  // Add style specifications
+  prompt += `beautiful anime art style, soft colors, emotional atmosphere, no text, no characters' faces clearly visible, focus on environment and mood, 16:9 aspect ratio, high quality digital art`;
+
+  return prompt;
+}
+
 function generateRandomStory(language: Language): Story {
   const allTags: StoryTag[] = [
     'Spring', 'Summer', 'Autumn', 'Winter',
@@ -298,6 +327,31 @@ OUTPUT
         if (completion.choices[0]?.message?.content) {
           story.content = completion.choices[0].message.content;
           
+          // Generate cover image if requested
+          if (body.generateCover) {
+            try {
+              console.log('Generating cover image for story...');
+              const coverPrompt = buildCoverPrompt(story.title, story.tags, story.content);
+              
+              const imageResponse = await openai.images.generate({
+                model: "dall-e-3",
+                prompt: coverPrompt,
+                size: "1792x1024",
+                quality: "standard",
+                n: 1,
+              });
+
+              if (imageResponse.data[0]?.url) {
+                story.coverImage = imageResponse.data[0].url;
+                story.coverPrompt = coverPrompt;
+                console.log('Cover image generated successfully');
+              }
+            } catch (coverError) {
+              console.error('Cover generation failed:', coverError);
+              // Continue without cover - don't fail the whole request
+            }
+          }
+          
           // Generate contextual title from story tags and mood
           const generateContextualTitle = (tags: StoryTag[], mood: string): string => {
             const seasonWords = tags.filter(t => ['spring', 'summer', 'autumn', 'winter'].includes(t.toLowerCase()));
@@ -353,10 +407,16 @@ OUTPUT
       console.log('AI not configured, using template-generated story');
     }
     
+    // Calculate cover cost if generated
+    const coverCost = body.generateCover && story.coverImage ? 4 : 0; // 4 cents for DALL-E 3 standard
+    
     return NextResponse.json({
       success: true,
       story,
-      message: openai ? `Story crafted with AI-powered system (${story.tags.find(tag => tag.includes('Style')) || 'Mixed Inspirations'} in ${body.language})` : 'Story generated with beautiful templates'
+      coverCost,
+      message: openai ? 
+        `Story crafted with AI-powered system (${story.tags.find(tag => tag.includes('Style')) || 'Mixed Inspirations'} in ${body.language})${coverCost > 0 ? ` + Cover (${coverCost}¢)` : ''}` : 
+        'Story generated with beautiful templates'
     });
     
   } catch (error) {

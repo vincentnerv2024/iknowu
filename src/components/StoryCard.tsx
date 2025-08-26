@@ -1,14 +1,17 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import { Heart, Copy, Share2, Download } from 'lucide-react';
+import { Heart, Copy, Share2, Download, Image as ImageIcon, Loader2 } from 'lucide-react';
 import { Story } from '@/types';
+import { useState } from 'react';
 
 interface StoryCardProps {
   story: Story;
+  onGenerateCover?: (story: Story) => Promise<void>;
+  isGeneratingCover?: boolean;
 }
 
-export default function StoryCard({ story }: StoryCardProps) {
+export default function StoryCard({ story, onGenerateCover, isGeneratingCover }: StoryCardProps) {
   const copyToClipboard = async () => {
     try {
       await navigator.clipboard.writeText(story.content);
@@ -51,9 +54,40 @@ export default function StoryCard({ story }: StoryCardProps) {
       transition={{ duration: 0.5 }}
       className="w-full space-y-6"
     >
+      {/* Cover Image */}
+      {story.coverImage && (
+        <div className="relative rounded-xl overflow-hidden">
+          <img 
+            src={story.coverImage} 
+            alt={`Cover for ${story.title}`}
+            className="w-full h-64 object-cover"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
+          <div className="absolute bottom-4 left-4 right-4">
+            <h3 className="text-2xl font-bold text-white mb-2">{story.title}</h3>
+          </div>
+        </div>
+      )}
+
       {/* Story Header */}
-      <div className="text-center space-y-4">
-        <h3 className="text-3xl font-bold text-white">{story.title}</h3>
+      {!story.coverImage && (
+        <div className="text-center space-y-4">
+          <h3 className="text-3xl font-bold text-white">{story.title}</h3>
+          <div className="flex flex-wrap justify-center gap-2">
+            {story.tags.map((tag) => (
+              <span
+                key={tag}
+                className="px-3 py-1 bg-gradient-to-r from-pink-500/20 to-purple-500/20 text-pink-300 rounded-full text-sm border border-pink-400/30"
+              >
+                {tag}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Tags for stories with covers */}
+      {story.coverImage && (
         <div className="flex flex-wrap justify-center gap-2">
           {story.tags.map((tag) => (
             <span
@@ -64,7 +98,7 @@ export default function StoryCard({ story }: StoryCardProps) {
             </span>
           ))}
         </div>
-      </div>
+      )}
 
       {/* Story Content */}
       <div className="bg-white/5 rounded-xl p-6 border border-white/10">
@@ -96,6 +130,24 @@ export default function StoryCard({ story }: StoryCardProps) {
           <Share2 className="h-5 w-5" />
           <span>Share Story</span>
         </motion.button>
+
+        {/* Generate Cover Button */}
+        {!story.coverImage && onGenerateCover && (
+          <motion.button
+            whileHover={{ scale: 1.02 }}
+            whileTap={{ scale: 0.98 }}
+            onClick={() => onGenerateCover(story)}
+            disabled={isGeneratingCover}
+            className="flex-1 bg-gradient-to-r from-purple-500 to-indigo-600 text-white py-3 px-6 rounded-xl font-semibold flex items-center justify-center space-x-2 hover:shadow-lg hover:shadow-purple-500/25 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {isGeneratingCover ? (
+              <Loader2 className="h-5 w-5 animate-spin" />
+            ) : (
+              <ImageIcon className="h-5 w-5" />
+            )}
+            <span>{isGeneratingCover ? 'Generating...' : 'Add Cover (4¢)'}</span>
+          </motion.button>
+        )}
         
         <motion.button
           whileHover={{ scale: 1.02 }}

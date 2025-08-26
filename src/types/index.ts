@@ -113,6 +113,8 @@ export interface Story {
   language: Language;
   createdAt: string;
   isRandom?: boolean;
+  coverImage?: string; // Base64 or URL of generated cover image
+  coverPrompt?: string; // The prompt used to generate the cover
 }
 
 export interface User {
@@ -126,10 +128,27 @@ export interface StoryGenerationRequest {
   tags?: StoryTag[];
   random?: boolean;
   language: Language;
+  generateCover?: boolean;
+  seed?: string;
 }
 
 export interface StoryGenerationResponse {
   success: boolean;
   story?: Story;
+  message: string;
+  coverCost?: number; // Cost in cents
+}
+
+export interface CoverGenerationRequest {
+  storyId: string;
+  title: string;
+  content: string;
+  tags: StoryTag[];
+}
+
+export interface CoverGenerationResponse {
+  success: boolean;
+  imageUrl?: string;
+  cost: number; // Cost in cents
   message: string;
 }
